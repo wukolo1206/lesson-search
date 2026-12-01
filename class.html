@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>國語字音形 — 課堂講義</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
-  <link rel="stylesheet" href="guided-py.css?v=20261115m">
-  <link rel="stylesheet" href="class-themes.css?v=20261115m">
-  <link rel="stylesheet" href="class-topics.css?v=20261115m">
-  <script src="class-themes.js?v=20261115m"></script>
+  <link rel="stylesheet" href="guided-py.css?v=20261201b">
+  <link rel="stylesheet" href="class-themes.css?v=20261201b">
+  <link rel="stylesheet" href="class-topics.css?v=20261201b">
+  <script src="class-themes.js?v=20261201b"></script>
   <style>
     :root {
       --primary: #2563eb;
@@ -694,8 +694,7 @@
 <div id="loading">
   <div class="spinner"></div>
   <div style="font-size:1rem;font-weight:600;color:#374151">正在載入教學資料庫…</div>
-  <div style="font-size:.85rem;color:#9ca3af">只載入有細目資料的題目</div>
-</div>
+  </div>
 
 <!-- 頁首 -->
 <header>
@@ -726,49 +725,55 @@
   </div>
 </header>
 
+<form id="lessonSearch" class="lesson-search" role="search">
+  <input class="search-input" id="fKw" name="kw" type="search" aria-label="搜尋字詞或題目" placeholder="輸入字詞或題目關鍵字">
+  <button class="btn btn-proj" type="submit">搜尋</button>
+</form>
+
 <!-- 篩選列 -->
 <div class="filter-bar">
   <div class="fg">
-    <label>年級</label>
+    <label for="fGrade">年級</label>
     <select id="fGrade"><option value="">全部年級</option></select>
   </div>
   <div class="fg">
-    <label>年度</label>
-    <select id="fYear"><option value="">全部年度</option></select>
-  </div>
-  <div class="fg">
-    <label>類別</label>
+    <label for="fCat">類別</label>
     <select id="fCat"><option value="">全部類別</option></select>
   </div>
-  <div class="fg">
-    <label>難易度</label>
-    <select id="fDiff">
-      <option value="">全部</option>
-      <option value="基礎">基礎</option>
-      <option value="中階">中階</option>
-      <option value="進階">進階</option>
-    </select>
-  </div>
-  <div class="fg">
-    <label>教學進度</label>
-    <select id="fTaught">
-      <option value="">全部</option>
-      <option value="0">未教過</option>
-      <option value="1">已教過</option>
-    </select>
-  </div>
-  <div class="fg">
-    <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
-      <input type="checkbox" id="fKaoguti" onchange="applyFilter()"
-             style="width:16px;height:16px;accent-color:#2563eb;cursor:pointer">
-      只顯示考古題
-    </label>
-  </div>
-  <div class="fg">
-    <label>🔍</label>
-    <input class="search-input" id="fKw" type="search" placeholder="輸入關鍵字…">
-  </div>
-  <button class="btn btn-reset" onclick="reset()">清除條件</button>
+  <details class="lesson-menu">
+    <summary>更多篩選</summary>
+    <div class="lesson-menu-items">
+      <div class="fg">
+        <label for="fYear">年度</label>
+        <select id="fYear"><option value="">全部年度</option></select>
+      </div>
+      <div class="fg">
+        <label for="fDiff">難易度</label>
+        <select id="fDiff">
+          <option value="">全部</option>
+          <option value="基礎">基礎</option>
+          <option value="中階">中階</option>
+          <option value="進階">進階</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label for="fTaught">教學進度</label>
+        <select id="fTaught">
+          <option value="">全部</option>
+          <option value="0">未教過</option>
+          <option value="1">已教過</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+          <input type="checkbox" id="fKaoguti" onchange="applyFilter()"
+                 style="width:16px;height:16px;accent-color:#2563eb;cursor:pointer">
+          只顯示考古題
+        </label>
+      </div>
+      <button class="btn btn-reset" onclick="reset()">清除條件</button>
+    </div>
+  </details>
 </div>
 
 <!-- 分數統計列 -->
@@ -783,14 +788,19 @@
 <!-- 操作列 -->
 <div class="action-bar">
   <button class="btn btn-proj"   onclick="enterProjector()">▶ 投影模式</button>
-  <button class="btn btn-print"  id="btnQuiz" onclick="toggleQuizMode()" style="background:#a78bfa;color:white">📝 題目模式</button>
-  <button class="btn btn-print"  onclick="qqOpen()" style="background:#7c3aed;color:white">✏️ 快速測驗</button>
-  <a class="btn btn-print" href="words.html?taught=1" style="background:#059669;color:white;text-decoration:none" title="把講義上標記「已教過」的題目語詞，合成一篇複習短文">📝 已教複習短文</a>
-  <button class="btn btn-print"  onclick="printHandout()">🖨️ 列印講義</button>
-  <button class="btn btn-reset"  onclick="selectAll()">全選</button>
-  <button class="btn btn-reset"  onclick="selectNone()">取消全選</button>
-  <button class="btn btn-reset"  onclick="clearTaught()" title="清除所有已教過的記錄">🗑️ 清除教學記錄</button>
-  <button class="btn btn-reset"  onclick="clearResults()" title="清除題目卡上的 📊 全班成效紀錄（這台電腦）">🗑️ 清除成效紀錄</button>
+  <details class="lesson-menu">
+    <summary>講義工具</summary>
+    <div class="lesson-menu-items">
+      <button class="btn btn-print"  id="btnQuiz" onclick="toggleQuizMode()" style="background:#a78bfa;color:white">📝 練目前題目</button>
+      <button class="btn btn-print"  onclick="qqOpen()" style="background:#7c3aed;color:white">✏️ 從題庫抽題</button>
+      <a class="btn btn-print" href="words.html?taught=1" style="background:#059669;color:white;text-decoration:none" title="把講義上標記「已教過」的題目語詞，合成一篇複習短文">📝 已教複習短文</a>
+      <button class="btn btn-print"  onclick="printHandout()">🖨️ 列印講義</button>
+      <button class="btn btn-reset"  onclick="selectAll()">全選</button>
+      <button class="btn btn-reset"  onclick="selectNone()">取消全選</button>
+      <button class="btn btn-reset"  onclick="clearTaught()" title="清除所有已教過的記錄">🗑️ 清除教學記錄</button>
+      <button class="btn btn-reset"  onclick="clearResults()" title="清除題目卡上的 📊 全班成效紀錄（這台電腦）">🗑️ 清除成效紀錄</button>
+    </div>
+  </details>
   <span class="cnt-info" id="selInfo" style="display:none">
     已勾選 <strong id="selCnt" style="color:#2563eb">0</strong> 題（投影／列印只使用勾選題目）
   </span>
@@ -819,6 +829,7 @@
   <div class="proj-nav">
     <button class="btn-nav" id="btnPrev" onclick="prevSlide()">← 上一題</button>
     <button class="btn-reveal" id="btnReveal" onclick="revealQuestion()">📝 顯示題目</button>
+    <button class="btn-guided" id="btnProjectorGuided" type="button" onclick="openGuided(this)" hidden>✏️ 一起動腦</button>
     <button class="btn-nav" id="btnTaught" onclick="markTaughtInProjector()"
             style="background:#047857;color:white;min-width:110px">○ 標記已教</button>
     <button class="btn-nav" id="btnNext" onclick="nextSlide()">下一題 →</button>
@@ -952,6 +963,17 @@ let ALL = [], SHOWN = [];
 let projData = [], projIdx = 0, projRevealed = false;
 
 /* ═══ 從字主板「↗ 到講義這一題」進來：class.html?guided=題目ID ═══ */
+function guidedModule(q) {
+  return ['GuidedPY', 'GuidedCZ', 'GuidedCY', 'GuidedXJ', 'GuidedSD']
+    .map(name => window[name]).find(module => module?.qualifies(q));
+}
+
+function openGuided(button) {
+  const id = button.dataset.guidedId;
+  const q = ALL.find(item => String(item['題目ID'] || item['題號']) === id);
+  if (q) guidedModule(q)?.open(id);
+}
+
 function openFromUrl() {
   let p; try { p = new URLSearchParams(location.search); } catch (e) { return; }
   const id = p.get('guided') || p.get('q');
@@ -961,10 +983,7 @@ function openFromUrl() {
   if (!p.get('guided')) return;
   const q = ALL.find(x => String(x['題目ID']) === String(id));
   if (!q) return;
-  for (const name of ['GuidedPY', 'GuidedCZ', 'GuidedCY', 'GuidedXJ', 'GuidedSD']) {
-    const m = window[name];
-    if (m && m.qualifies(q)) { m.open(id); return; }
-  }
+  guidedModule(q)?.open(id);
 }
 
 /* ═══ 全班成效紀錄（class-results.js）：題目卡上顯示第一次上課 → 最近一次 ═══ */
@@ -1177,7 +1196,24 @@ async function loadData() {
       _py:  pyMap[row['題目ID']] || [],
       _cz:  czMap[row['題目ID']] || [],
       _xj:  xjMap[row['題目ID']] || [],
-    }));
+    })).map(q => {
+      // For an audited same-character reading question, use the verified pair
+      // when its old shape details still include unrelated characters.
+      const pair = window.GUIDED_SOUND_DATA?.cmp?.[q['題目ID']];
+      if (q['類別'] !== '多音字' || q._py.length || !q._xj.length ||
+          pair?.mode !== 'stem' || pair.pairs.length !== 1 || !window.GuidedSD?.qualifies(q)) return q;
+      const { a, b } = pair.pairs[0];
+      if (a.ch !== b.ch || a.read === b.read) return q;
+      q._py = [a, b].map(word => ({
+        '來源': '題幹',
+        '破音字': word.ch,
+        '詞語': word.word,
+        '注音': word.read,
+        '字義說明': q._xj.find(row => row['語詞'] === word.word)?.['解釋']?.split('。')[0] || word.def,
+      }));
+      q._xj = [];
+      return q;
+    });
 
     fillSelects();
     // 主題闖關：依網址進闖關地圖／單元／全部題目（init 會自己套用篩選並畫面）
@@ -1212,7 +1248,7 @@ function applyFilter() {
   const cat     = $('fCat').value,    diff   = $('fDiff').value;
   const tFilter  = $('fTaught').value;        // '' | '0' | '1'
   const kaogutiOnly = $('fKaoguti').checked; // 只顯示有完整題目的考古題
-  const kw = $('fKw').value.trim().toLowerCase();
+  const kw = $('fKw').value.replace(/[「」『』]/g, '').trim().toLowerCase();
 
   SHOWN = ALL.filter(q => {
     if (grade && q['年級']       !== grade) return false;
@@ -1224,8 +1260,11 @@ function applyFilter() {
       const haystack = ['題目重點','學生迷思','教學策略','完整題目與選項',
                         '記憶訣竅','讀音區分摘要','教材名稱']
         .map(f => q[f] || '').join(' ')
-        + ' ' + (q._mat ? (q._mat['教材名稱'] || '') : '');
-      if (!haystack.toLowerCase().includes(kw)) return false;
+        + ' ' + (q._mat ? (q._mat['教材名稱'] || '') : '')
+        + ' ' + q._py.map(r => r['詞語']).join(' ')
+        + ' ' + q._cz.map(r => r['正確詞語']).join(' ')
+        + ' ' + q._xj.map(r => r['語詞']).join(' ');
+      if (!haystack.replace(/[「」『』]/g, '').toLowerCase().includes(kw)) return false;
     }
     const uid = q['題目ID'] || q['題號'];
     if (tFilter === '0' &&  TAUGHT.has(uid)) return false;
@@ -1242,7 +1281,7 @@ function reset() {
   ['fGrade','fYear','fCat','fDiff','fTaught'].forEach(id => $(id).value = '');
   $('fKaoguti').checked = false;
   $('fKw').value = '';
-  applyFilter();
+  if (window.ClassTopics) ClassTopics.search(); else applyFilter();
 }
 
 /* ═══ 列表渲染 ════════════════════════════════════════════ */
@@ -1278,11 +1317,7 @@ function unitHtml(q) {
             onclick="toggleTaught('${esc(uid)}')" title="點擊切換教學狀態">
       ${isTaught ? '✅ 已教過' : '○ 未教過'}
     </button>
-    ${window.GuidedPY && GuidedPY.qualifies(q) ? `<button class="btn-guided" onclick="GuidedPY.open('${esc(uid)}')" title="依學扶教材《語詞一家人》的步驟，帶學生一步一步發現讀音規則">✏️ 一起動腦</button>`
-      : window.GuidedCZ && GuidedCZ.qualifies(q) ? `<button class="btn-guided" onclick="GuidedCZ.open('${esc(uid)}')" title="依學扶教材《國字會分工》的步驟，帶學生從意思和部首判斷用字">✏️ 一起動腦</button>`
-      : window.GuidedCY && GuidedCY.qualifies(q) ? `<button class="btn-guided" onclick="GuidedCY.open('${esc(uid)}')" title="依學扶教材《語詞一家人（二）》的步驟，帶學生找前後文線索、換詞讀一讀">✏️ 一起動腦</button>`
-      : window.GuidedXJ && GuidedXJ.qualifies(q) ? `<button class="btn-guided" onclick="GuidedXJ.open('${esc(uid)}')" title="依學扶教材《國字會分工》的步驟，帶學生發現「一邊是意思，一邊是聲音」">✏️ 一起動腦</button>`
-      : window.GuidedSD && GuidedSD.qualifies(q) ? `<button class="btn-guided" onclick="GuidedSD.open('${esc(uid)}')" title="讀音比一比／看意思選字：用簡編本查讀音、想意思再選字">✏️ 一起動腦</button>` : ''}
+    ${guidedModule(q) ? '<button class="btn-guided" type="button" onclick="openGuided(this)" data-guided-id="' + esc(uid) + '">✏️ 一起動腦</button>' : ''}
     ${(q._py.length || q._cz.length || q._xj.length) ? `<a class="btn-zhu" href="zhu.html?q=${encodeURIComponent(uid)}" title="用這一題的考點字打開字主板：擴展語詞、寫寫看">✍️ 寫寫看</a>` : ''}
     <div class="unit-title">${esc(q['題目重點'])}</div>
     <div class="res-line" data-res="${esc(uid)}" title="全班在一起動腦／換個句子第一次答對的情形（這台電腦的紀錄）"></div>
@@ -1430,7 +1465,7 @@ function toggleQuizMode() {
   quizActive = !quizActive;
   document.body.classList.toggle('quiz-mode', quizActive);
   const btn = $('btnQuiz');
-  btn.textContent = quizActive ? '✕ 結束題目模式' : '📝 題目模式';
+  btn.textContent = quizActive ? '✕ 結束練習' : '📝 練目前題目';
   btn.style.background = quizActive ? '#dc2626' : '#7c3aed';
   $('scoreBar').classList.toggle('visible', quizActive);
   if (quizActive) { qRight = 0; qWrong = 0; updateScore(); resetOptButtons(); }
@@ -2202,6 +2237,8 @@ function exitProjector() {
 }
 
 function onKey(e) {
+  if (document.body.classList.contains('gp-open')) return;
+  if (e.key === ' ' && e.target.closest?.('#projector button')) return;
   // 快速測驗開著時，Esc 先關快速測驗（不影響投影模式的按鍵）
   if (document.getElementById('quickquiz').classList.contains('active')) {
     if (e.key === 'Escape') qqExit();
@@ -2253,6 +2290,9 @@ function renderSlide() {
 
   /* 已教過按鈕 */
   const uid       = q['題目ID'] || q['題號'];
+  const guidedButton = $('btnProjectorGuided');
+  guidedButton.hidden = !guidedModule(q);
+  guidedButton.dataset.guidedId = String(uid);
   const taughtBtn = $('btnTaught');
   if (TAUGHT.has(uid)) {
     taughtBtn.textContent = '✅ 已教過';
@@ -2346,25 +2386,32 @@ function prevSlide() {
 
 /* ═══ 事件 & 啟動 ════════════════════════════════════════ */
 ['fGrade','fYear','fCat','fDiff','fTaught'].forEach(id => $(id).addEventListener('change', applyFilter));
-$('fKw').addEventListener('input', applyFilter);
+$('lessonSearch').addEventListener('submit', e => {
+  e.preventDefault();
+  if (window.ClassTopics) ClassTopics.search();
+});
+$('fKw').addEventListener('input', () => {
+  if (window.ClassTopics && ClassTopics.state().mode === 'all') ClassTopics.search();
+});
 loadData();
 </script>
 <style>
   td.lk-w { cursor: pointer; text-decoration: underline dotted #999; text-underline-offset: 3px; }
 </style>
-<script src="class-results.js?v=20261115m"></script>
-<script src="class-topics.js?v=20261115m"></script>
-<script src="class-topics-ui.js?v=20261115m"></script>
-<script src="guided-py.js?v=20261115m"></script>
-<script src="guided-cz.js?v=20261115m"></script>
-<script src="guided-cy-data.js?v=20261115m"></script>
-<script src="guided-cy.js?v=20261115m"></script>
-<script src="guided-xj-data.js?v=20261115m"></script>
-<script src="guided-xj.js?v=20261115m"></script>
-<script src="guided-apply-data.js?v=20261115m"></script>
-<script src="guided-apply.js?v=20261115m"></script>
-<script src="guided-sound-data.js?v=20261115m"></script>
-<script src="guided-sd.js?v=20261115m"></script>
+<script src="class-results.js?v=20261201b"></script>
+<script src="class-topics.js?v=20261201b"></script>
+<script src="class-topics-ui.js?v=20261201b"></script>
+<script src="guided-flow.js?v=20261201b"></script>
+<script src="guided-py.js?v=20261201b"></script>
+<script src="guided-cz.js?v=20261201b"></script>
+<script src="guided-cy-data.js?v=20261201b"></script>
+<script src="guided-cy.js?v=20261201b"></script>
+<script src="guided-xj-data.js?v=20261201b"></script>
+<script src="guided-xj.js?v=20261201b"></script>
+<script src="guided-apply-data.js?v=20261201b"></script>
+<script src="guided-apply.js?v=20261201b"></script>
+<script src="guided-sound-data.js?v=20261201b"></script>
+<script src="guided-sd.js?v=20261201b"></script>
 <script>
 if (window.GuidedPY) GuidedPY.configure({ getAll: function () { return ALL; }, parseOptions: parseOptions, getAnswer: getAnswer });
 if (window.GuidedCZ) GuidedCZ.configure({ getAll: function () { return ALL; } });

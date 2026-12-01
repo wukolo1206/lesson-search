@@ -62,7 +62,7 @@
     document.body.classList.toggle('proj-mode', mode === 'projector');
     // 詞籃屬於字主板，跟產練習卷無關；留著會跟釘在底部的動作列疊在一起
     var basket = $('basket');
-    if (basket) basket.classList.toggle('hidden', mode === 'practice');
+    if (basket) basket.classList.toggle('hidden', mode === 'practice' || !ZhuCore.getBasket().length);
     if (mode === 'prep') renderPrep();
     if (mode === 'practice' && window.ZhuPractice) {
       window.ZhuPractice.render($('view-practice'));
@@ -109,13 +109,12 @@
     $('status').textContent = '載入題庫中…';
     $('status').classList.remove('hidden');
     $('app').classList.add('hidden');
+    $('boardEmpty').classList.add('hidden');
 
     ZhuCore.boot(function () {
       index = ZhuCore.getIndex();
       radicals = ZhuCore.getRadicals();
       $('status').classList.add('hidden');
-      $('app').classList.remove('hidden');
-      $('basket').classList.remove('hidden');
       renderBasket();
       if (!openFromUrl()) render();
     }, function (err) {
@@ -274,13 +273,16 @@
   }
 
   function render() {
+    var hasChar = Boolean(boardState.char);
+    $('app').classList.toggle('hidden', !hasChar);
+    $('boardEmpty').classList.toggle('hidden', hasChar);
+    if (!hasChar) return;
     renderQueueNav();
     ZhuWrite.renderWriteBoard($('writeBoard'), ZhuCore.getBasket(), ZhuCore.getStore(), function () {
       alert('筆跡空間已滿，請先清除全部資料。');
     });
     renderWriteHint();
     renderTaughtButton();
-    if (!boardState.char) return;
     renderBigChar();
     renderQuestions();
     renderOptionWords();
@@ -536,6 +538,7 @@
   // ── 詞籃 ────────────────────────────────────────────────
   function renderBasket() {
     var basket = ZhuCore.getBasket();
+    $('basket').classList.toggle('hidden', !basket.length || !$('view-practice').classList.contains('hidden'));
     $('basketCount').textContent = basket.length;
     var box = $('basketItems');
     box.innerHTML = '';
@@ -554,9 +557,13 @@
   }
 
   // ── 事件 ────────────────────────────────────────────────
+  $('btnChoosePrep').onclick = function () { switchMode('prep'); };
   $('btnSearch').onclick = function () {
     var c = $('kw').value.trim();
-    if (c) showChar(c, null);   // 從搜尋進入 → 沒有教學情境
+    if (c) {
+      switchMode('board');
+      showChar(c, null);
+    }   // 從搜尋進入 → 沒有教學情境
   };
   $('kw').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') $('btnSearch').click();

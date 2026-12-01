@@ -43,7 +43,7 @@
   }
 
   function md(d) { var p = String(d).split('-'); return p.length === 3 ? Number(p[1]) + '/' + Number(p[2]) : d; }
-  function score(r) { return r.t === 1 ? (r.f ? '第一次就對' : '試了才對') : r.f + '/' + r.t; }
+  function score(r) { return r.t === 1 ? (r.f ? '第一次就對' : '首次未答對') : r.f + '/' + r.t; }
 
   /* 題目卡上那一行：「原題：11/15 第一次就對｜換個句子：11/15 1/2 → 11/18 2/2」 */
   function line(list) {

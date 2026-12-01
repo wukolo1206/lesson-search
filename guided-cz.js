@@ -198,7 +198,7 @@
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) el.innerHTML = '';
+    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -208,7 +208,8 @@
       case 0: return S.m.items.every(function (x) { return S.guess[x.id]; });
       case 1: return S.m.wrong.every(function (x) { return S.done[x.id]; });
       case 2: return !S.m.matchable.length || S.m.matchable.every(function (x) { return S.mDone[x.id]; });
-      case 3: case 4: return true;
+      case 3: return true;
+      case 4: return Boolean(S.reflection && S.reason != null);
       case 5: return S.finalOk === true;
     }
     return false;
@@ -305,9 +306,8 @@
       var cls = on ? (String(x.opt) === S.m.answer ? ' is-ok' : ' is-no') : '';
       return '<button class="gp-choice' + cls + '" data-act="final" data-v="' + h(x.opt) + '"' + (S.finalOk ? ' disabled' : '') + '>(' + h(x.opt) + ') ' + sent(x.sentence) + '</button>';
     }).join('');
-    var msg = '';
-    if (S.finalOk) msg = '<div class="gp-good">答對了！你用「先想意思、再看部首」解出了考古題。</div>';
-    else if (S.finalPick != null) msg = '<div class="gp-hint">再想想：每一句要說什麼意思？那個意思該用哪個部首的字？</div>';
+    var msg = root.GuidedFlow.finalMessage(S, '答對了！你用「先想意思、再看部首」解出了考古題。',
+      '先讀整句，想想標出來的字要表達什麼。', '回看「字和意思配對」，用部首或詞義核對「' + h(S.m.items.find(function (x) { return String(x.opt) === S.finalPick; })?.word || '你剛選的語詞') + '」。');
     return '<p class="gp-ask">現在自己做做看原題：</p><div class="gp-q">' + h(stem) + '</div>' +
       '<div class="gp-choices col">' + btns + '</div>' + msg + (S.finalOk ? viewSummary() : '');
   }
@@ -320,7 +320,7 @@
     return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div>' +
       '<div>一開始就判斷對：' + guessRight + ' / ' + S.m.items.length + ' 句</div>' +
       '<div>選字一次就選對：' + first + ' / ' + n + ' 句</div>' +
-      '<div>原題：' + (S.finalFirst ? '第一次就答對' : '試了不只一次才答對') + '</div></div>' +
+      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
       applyBtn(next) +
       (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(next['題目ID'] || next['題號']) + '">換一題再試試 →</button>' : '');
   }
@@ -333,12 +333,13 @@
   function render() {
     if (!S) return;
     var el = overlay();
+    var before = root.GuidedFlow.snapshot(el, S.step);
     var bar = STEPS.map(function (t, i) {
       return '<span class="gp-step' + (i === S.step ? ' is-now' : i < S.step ? ' is-done' : '') + '">' + (i < S.step ? '✓' : (i + 1)) + ' ' + t + '</span>';
     }).join('');
     var body = [viewGuess, viewPickChar, viewMatch, viewRule, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    var nextBtn = S.step < 5 ? '<button class="gp-next' + (done ? ' glow' : '') + '" data-act="next"' + (done ? '' : ' disabled') + '>下一步 →</button>' : '';
+    if (S.step === 4) body += root.GuidedFlow.reflection(S, ['句子裡的關鍵詞', '部首和字義']);
     el.innerHTML =
       '<div class="gp-panel" data-kind="cz">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：錯別字</div>' +
@@ -346,10 +347,8 @@
         '<div class="gp-steps">' + bar + '</div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(STEP_SRC[S.step]) + '</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
-        '<div class="gp-foot">' +
-          (S.step > 0 && S.step < 5 ? '<button class="gp-back" data-act="back">← 上一步</button>' : '<span></span>') +
-          nextBtn + '</div>' +
-      '</div>';
+        root.GuidedFlow.navigation(S, 5, done) + '</div>';
+    root.GuidedFlow.paint(el, S.step, before);
   }
 
   function onClick(ev) {
@@ -360,8 +359,7 @@
     var id = Number(b.getAttribute('data-id'));
 
     if (act === 'close') return close();
-    if (act === 'next' && stepDone()) { S.step++; return render(); }
-    if (act === 'back') { S.step--; return render(); }
+    if (root.GuidedFlow.navigate(S, act, v, 5, 2, stepDone())) return render();
     if (act === 'another') { var nid = b.getAttribute('data-id'); close(); return open(nid); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedCZ', next: an }); }
     if (act === 'guess') { S.guess[id] = v; return render(); }
@@ -408,10 +406,10 @@
     }
 
     if (act === 'final') {
-      var ok = String(v) === S.m.answer;
-      if (S.finalPick == null) S.finalFirst = ok;
-      if (S.finalPick == null && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', ok ? 1 : 0, 1);
-      S.finalPick = v; S.finalOk = ok; tone(ok);
+      var first = S.finalPick == null;
+      var completed = root.GuidedFlow.answerFinal(S, String(v), S.m.answer);
+      if (first && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', S.finalFirst ? 1 : 0, 1);
+      tone(completed && !S.finalShown);
       return render();
     }
   }

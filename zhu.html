@@ -114,6 +114,8 @@
     #waPrintSheet > div > p { margin:0 0 6mm; }
     #waPrintSheet mark { background:transparent; font-weight:700; text-decoration:underline; }
   }
+  #boardEmpty { max-width: 42rem; margin: 16px auto; }
+  #boardEmpty p { margin: 0 0 10px; }
   #modeTabs { position:sticky; top:0; z-index:60; display:flex; gap:6px; padding:8px 16px; background:#fff; border-bottom:1px solid var(--line); }
   #modeTabs .tab { padding:6px 14px; border:1px solid var(--line); border-radius:999px; background:#fff; cursor:pointer; }
   #modeTabs .tab.active { background:var(--blue); color:#fff; border-color:var(--blue); }
@@ -283,7 +285,7 @@
   .practice-bopo-light { display:block; grid-column:1/-1; text-align:center; font-weight:800; line-height:.55; margin-bottom:.04em; }
 
   @media print {
-    header, main, #basket, #status, #modeTabs, #view-prep, #view-practice, #view-projector, #printPreview { display:none !important; }
+    header, main, #basket, #status, #modeTabs, #view-prep, #view-practice, #view-projector, #printPreview, #boardEmpty { display:none !important; }
     /* 練習紙列印時只留 #printSheet：頁首導覽列、查字鈕等若印出來會把剛好 A4 高的練習紙推出一截，多一張空白頁（2026-11-15 修） */
     body:not(.wa-print-mode) > *:not(#printSheet):not(#waOverlay) { display:none !important; }
     body { background:#fff; }
@@ -326,6 +328,11 @@
 
 <section id="view-board">
   <div id="status">載入題庫中…</div>
+
+  <div id="boardEmpty" class="panel hidden">
+    <p>輸入一個字搜尋，或從備課台選題。</p>
+    <button class="btn" id="btnChoosePrep" type="button">從備課台選題</button>
+  </div>
 
   <main id="app" class="hidden">
     <div id="boardSide">
@@ -443,7 +450,7 @@
 <section id="waPrintSheet" class="wa-print-sheet" aria-hidden="true"></section>
 
 <script src="papaparse.min.js"></script>
-<script src="zhu-data.js"></script>
+<script src="zhu-data.js?v=20261201a"></script>
 <script src="zhu-publisher-words.js"></script>
 <script src="zhu-store.js"></script>
 <script src="zhu-core.js"></script>
@@ -467,7 +474,7 @@
 <script src="lookup-core.js"></script>
 <script src="zhu-application-core.js"></script>
 <script src="zhu-application.js"></script>
-<script src="zhu-board.js"></script>
+<script src="zhu-board.js?v=20261201a"></script>
 <script src="lookup-card.js"></script>
 <script>
 if (window.LookupCard) LookupCard.mountLauncher();

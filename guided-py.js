@@ -250,6 +250,7 @@
       hint: '',
       meaningPick: {},     // reading -> 選到的意思
       meaningOk: {},
+      meaningTries: {},
       meaningOpts: {},
       finalPick: null, finalOk: null, finalFirst: null
     };
@@ -262,7 +263,7 @@
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) el.innerHTML = '';
+    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -275,7 +276,8 @@
       case 0: return S.guess != null;
       case 1: return allPlaced();
       case 2: return !S.m.canMeaning || allMeaningsOk();
-      case 3: case 4: return true;
+      case 3: return true;
+      case 4: return Boolean(S.reflection && S.reason != null);
       case 5: return S.finalOk === true;
     }
     return false;
@@ -334,7 +336,11 @@
         }).join('');
         return '<div class="gp-mrow"><div class="gp-mhead"><span class="gp-bopo">' + h(g.reading) + '</span>' + words + '</div>' +
           '<div class="gp-choices">' + opts + '</div>' +
-          (S.meaningPick[g.reading] && !S.meaningOk[g.reading] ? '<div class="gp-hint">再看一次這一堆的語詞，它們有什麼共同的地方？</div>' : '') +
+          (S.meaningTries[g.reading] && !S.meaningOk[g.reading]
+            ? '<div class="gp-hint">' + (S.meaningTries[g.reading] === 1
+              ? '再看一次這一堆的語詞，它們有什麼共同的地方？'
+              : '把這一堆的詞各造一句，看看哪個意思放到每一句都合適。') + '</div>'
+            : S.meaningTries[g.reading] >= 3 ? '<div class="gp-hint">這一堆的共同意思是「' + h(g.meaning) + '」。</div>' : '') +
           '</div>';
       }).join('');
   }
@@ -378,9 +384,8 @@
       var cls = on ? (String(o.key) === String(answer) ? ' is-ok' : ' is-no') : '';
       return '<button class="gp-choice' + cls + '" data-act="final" data-v="' + h(o.key) + '"' + (S.finalOk ? ' disabled' : '') + '>(' + h(o.key) + ') ' + h(o.text) + '</button>';
     }).join('');
-    var msg = '';
-    if (S.finalOk) msg = '<div class="gp-good">答對了！你用剛才找到的規則解出了考古題。</div>';
-    else if (S.finalPick != null) msg = '<div class="gp-hint">再想想：把每個選項的「' + h(S.m.char) + '」放回剛才的兩堆，哪一個和其他三個不同堆？</div>';
+    var msg = root.GuidedFlow.finalMessage(S, '答對了！你用剛才找到的規則解出了考古題。',
+      '先讀每個詞，想想這個字在詞裡的意思。', '回看線索，對照「' + h(S.m.char) + '」的讀音：' + S.m.groups.map(function (g) { return h(g.reading); }).join('、') + '。');
     return '<p class="gp-ask">現在用剛才的規則，自己做做看原題：</p><div class="gp-q">' + h(stem) + '</div>' +
       '<div class="gp-choices col">' + btns + '</div>' + msg + (S.finalOk ? viewSummary() : '');
   }
@@ -392,7 +397,7 @@
     return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div>' +
       '<div>一開始的猜測：' + h({ same: '都一樣', diff: '有的不一樣', unsure: '還不確定' }[S.guess]) + '</div>' +
       '<div>分堆一次就放對：' + first + ' / ' + n + ' 張</div>' +
-      '<div>原題：' + (S.finalFirst ? '第一次就答對' : '試了不只一次才答對') + '</div></div>' +
+      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
       applyBtn(next) +
       (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(next['題目ID'] || next['題號']) + '">換一個字再試試：「' + h(rowsFor(next)[0]['破音字']) + '」 →</button>' : '');
   }
@@ -405,14 +410,13 @@
   function render() {
     if (!S) return;
     var el = overlay();
+    var before = root.GuidedFlow.snapshot(el, S.step);
     var bar = STEPS.map(function (t, i) {
       return '<span class="gp-step' + (i === S.step ? ' is-now' : i < S.step ? ' is-done' : '') + '">' + (i < S.step ? '✓' : (i + 1)) + ' ' + t + '</span>';
     }).join('');
     var body = [viewGuess, viewSort, viewMeaning, viewRule, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    var nextBtn = S.step < 5
-      ? '<button class="gp-next' + (done ? ' glow' : '') + '" data-act="next"' + (done ? '' : ' disabled') + '>下一步 →</button>'
-      : '';
+    if (S.step === 4) body += root.GuidedFlow.reflection(S, ['比較兩堆語詞的讀音', '比較語詞的意思']);
     el.innerHTML =
       '<div class="gp-panel">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：破音字「<b>' + h(S.m.char) + '</b>」</div>' +
@@ -420,10 +424,8 @@
         '<div class="gp-steps">' + bar + '</div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(STEP_SRC[S.step]) + '</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
-        '<div class="gp-foot">' +
-          (S.step > 0 && S.step < 5 ? '<button class="gp-back" data-act="back">← 上一步</button>' : '<span></span>') +
-          nextBtn + '</div>' +
-      '</div>';
+        root.GuidedFlow.navigation(S, 5, done) + '</div>';
+    root.GuidedFlow.paint(el, S.step, before);
   }
 
   function onClick(ev) {
@@ -433,8 +435,7 @@
     var v = b.getAttribute('data-v');
 
     if (act === 'close') return close();
-    if (act === 'next' && stepDone()) { S.step++; S.hint = ''; return render(); }
-    if (act === 'back') { S.step--; S.hint = ''; return render(); }
+    if (root.GuidedFlow.navigate(S, act, v, 5, 2, stepDone())) return render();
     if (act === 'another') { var id = b.getAttribute('data-id'); close(); return open(id); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedPY', next: an }); }
 
@@ -476,17 +477,19 @@
       var rd = b.getAttribute('data-r');
       var g = S.m.groups.filter(function (x) { return x.reading === rd; })[0];
       S.meaningPick[rd] = v;
-      S.meaningOk[rd] = (g.meaning === v);
-      tone(S.meaningOk[rd]);
+      var right = g.meaning === v;
+      if (!right) S.meaningTries[rd] = (S.meaningTries[rd] || 0) + 1;
+      S.meaningOk[rd] = right || S.meaningTries[rd] >= 3;
+      if (S.meaningOk[rd]) S.meaningPick[rd] = g.meaning;
+      tone(right);
       return render();
     }
 
     if (act === 'final') {
-      var ok = String(v) === String(ans(S.q));
-      if (S.finalPick == null) S.finalFirst = ok;
-      if (S.finalPick == null && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', ok ? 1 : 0, 1);
-      S.finalPick = v; S.finalOk = ok;
-      tone(ok);
+      var first = S.finalPick == null;
+      var completed = root.GuidedFlow.answerFinal(S, String(v), String(ans(S.q)));
+      if (first && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', S.finalFirst ? 1 : 0, 1);
+      tone(completed && !S.finalShown);
       return render();
     }
   }

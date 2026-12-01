@@ -123,7 +123,7 @@
     document.body.classList.add('gp-open');
     render();
   }
-  function close() { var el = document.getElementById('gp-overlay'); if (el && S) el.innerHTML = ''; document.body.classList.remove('gp-open'); S = null; }
+  function close() { var el = document.getElementById('gp-overlay'); if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); } document.body.classList.remove('gp-open'); S = null; }
 
   function all(obj) { for (var i = 0; i < S.n; i++) if (!obj[i]) return false; return true; }
   function stepDone() {
@@ -131,7 +131,7 @@
     if (S.step === 0) return all(S.guess);
     if (S.step === 1) return t === 'cmp' ? all(S.done) : true;
     if (S.step === 2) return t === 'cmp' ? true : all(S.done);
-    if (S.step === 3) return true;
+    if (S.step === 3) return Boolean(S.reflection && S.reason != null);
     return S.finalOk === true;
   }
 
@@ -253,9 +253,8 @@
       var on = S.finalPick === o.no, cls = on ? (o.no === m.answer ? ' is-ok' : ' is-no') : '';
       return '<button class="gp-choice' + cls + '" data-act="final" data-v="' + h(o.no) + '"' + (S.finalOk ? ' disabled' : '') + '>(' + h(o.no) + ') ' + mark(o.text) + '</button>';
     }).join('');
-    var msg = '';
-    if (S.finalOk) msg = '<div class="gp-good">答對了！先想意思，再判斷讀音或選字。</div>';
-    else if (S.finalPick != null) msg = '<div class="gp-hint">再想想：回頭看看字典的注音和意思。</div>';
+    var msg = root.GuidedFlow.finalMessage(S, '答對了！先想意思，再判斷讀音或選字。',
+      '把兩個詞放回句子讀一讀，再看題目要你判斷什麼。', m.type === 'cmp' ? '比較「' + h(m.pairs[0].a.word || m.pairs[0].a.ch) + '」和「' + h(m.pairs[0].b.word || m.pairs[0].b.ch) + '」的注音，聲調也要看。' : '回看部首和意思：' + h(m.type === 'fill' ? m.d.slots[0].def : m.d.word) + '。');
     return '<p class="gp-ask">現在自己做做看原題：</p><div class="gp-q">' + mark(m.stem) + '</div><div class="gp-choices col">' + btns + '</div>' + msg + (S.finalOk ? summary() : '');
   }
   function summary() {
@@ -266,7 +265,7 @@
     }
     var next = pickNext(getAll(), m);
     return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div><div>一開始就猜對：' + g + ' / ' + n + '</div>' +
-      '<div>' + (m.type === 'cmp' ? '查讀音一次就判斷對' : '一次就選對') + '：' + f + ' / ' + n + '</div><div>原題：' + (S.finalFirst ? '第一次就答對' : '試了不只一次才答對') + '</div></div>' +
+      '<div>' + (m.type === 'cmp' ? '查讀音一次就判斷對' : '一次就選對') + '：' + f + ' / ' + n + '</div><div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
       (hasApply() ? '<button class="gp-next glow" data-act="apply" data-next="' + h(next ? qid(next) : '') + '">換個句子用用看 →</button> ' : '') +
       (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(qid(next)) + '">換一題再試試 →</button>' : '');
   }
@@ -275,8 +274,10 @@
   function render() {
     if (!S) return;
     var el = overlay(), t = S.m.type, steps = STEPS[t];
+    var before = root.GuidedFlow.snapshot(el, S.step);
     var bar = steps.map(function (x, i) { return '<span class="gp-step' + (i === S.step ? ' is-now' : i < S.step ? ' is-done' : '') + '">' + (i < S.step ? '✓' : (i + 1)) + ' ' + x + '</span>'; }).join('');
     var body = t === 'cmp' ? cmpView() : t === 'fill' ? fillView() : whichView();
+    if (S.step === 3) body += root.GuidedFlow.reflection(S, t === 'cmp' ? ['字典的注音和聲調', '語詞在句中的意思'] : ['前後文要表達的意思', '用字的部首和字義']);
     var done = stepDone(), last = steps.length - 1;
     var title = t === 'cmp' ? '讀音比一比' : '看意思選字';
     var src = t === 'cmp' ? '學扶國語教材《語詞一家人（一）》（3-1-3）、《國字會分工》（3-1-5）' : '學扶國語教材 三年級《國字會分工》（3-1-5）';
@@ -285,17 +286,19 @@
       '<div class="gp-steps">' + bar + '</div>' +
       '<div class="gp-src"><b>📘 教學依據</b>' + h(src) + '<span class="gp-src-step">這一步：' + h(SRC[t][S.step]) + '</span></div>' +
       '<div class="gp-body">' + body + '</div>' +
-      '<div class="gp-foot">' + (S.step > 0 && S.step < last ? '<button class="gp-back" data-act="back">← 上一步</button>' : '<span></span>') +
-      (S.step < last ? '<button class="gp-next' + (done ? ' glow' : '') + '" data-act="next"' + (done ? '' : ' disabled') + '>下一步 →</button>' : '') + '</div></div>';
+      root.GuidedFlow.navigation(S, last, done) + '</div>';
+    root.GuidedFlow.paint(el, S.step, before);
   }
 
-  function answer(i, v, right, hint1, hint2) {
+  function answer(i, v, right, hint1, hint2, example) {
     if (S.done[i]) return;
     S.pick[i] = v;
     if (v === right) { S.done[i] = true; if (!S.tries[i]) S.first[i] = true; S.hint[i] = ''; tone(true); }
     else {
       S.tries[i] = (S.tries[i] || 0) + 1; tone(false);
-      if (S.tries[i] === 1) S.hint[i] = hint1; else { S.done[i] = true; S.pick[i] = right; S.hint[i] = hint2; }
+      if (S.tries[i] === 1) S.hint[i] = hint1;
+      else if (S.tries[i] === 2) S.hint[i] = hint2;
+      else { S.done[i] = true; S.pick[i] = right; S.hint[i] = example; }
     }
   }
 
@@ -305,30 +308,30 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act'), v = b.getAttribute('data-v'), i = Number(b.getAttribute('data-i')), m = S.m;
     if (act === 'close') return close();
-    if (act === 'next' && stepDone()) { S.step++; return render(); }
-    if (act === 'back') { S.step--; return render(); }
+    if (root.GuidedFlow.navigate(S, act, v, 4, m.type === 'cmp' ? 2 : 3, stepDone())) return render();
     if (act === 'another') { var nid = b.getAttribute('data-id'); close(); return open(nid); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedSD', next: an }); }
     if (act === 'guess') { S.guess[i] = v; return render(); }
     if (act === 'read') {
       var p = m.pairs[i];
-      answer(i, v, p.same ? 'same' : 'diff', '仔細比一比兩個注音，聲調也要看喔。', '「' + h(p.a.word || p.a.ch) + '」讀 ' + h(p.a.read) + '，「' + h(p.b.word || p.b.ch) + '」讀 ' + h(p.b.read) + '，' + (p.same ? '一樣' : '不一樣') + '。老師幫你選好了。');
+      answer(i, v, p.same ? 'same' : 'diff', '仔細比一比兩個注音，聲調也要看喔。', '先比注音符號，再比聲調，兩項都一樣才算同音。', '「' + h(p.a.word || p.a.ch) + '」讀 ' + h(p.a.read) + '，「' + h(p.b.word || p.b.ch) + '」讀 ' + h(p.b.read) + '，' + (p.same ? '一樣' : '不一樣') + '。老師幫你選好了。');
       return render();
     }
     if (act === 'pick' && m.type === 'fill') {
       var s = m.d.slots[i];
-      answer(i, v, s.ch, '想想「' + h(s.word.replace(s.ch, '？')) + '」是什麼意思？哪個字的部首和這個意思有關？', '這裡要寫「' + h(s.ch) + '」（' + h(s.word) + '），老師幫你選好了。');
+      answer(i, v, s.ch, '想想「' + h(s.word.replace(s.ch, '？')) + '」是什麼意思？哪個字的部首和這個意思有關？', '看看空格旁邊的詞，再把候選字放進去讀一次。', '這裡要寫「' + h(s.ch) + '」（' + h(s.word) + '），老師幫你選好了。');
       return render();
     }
     if (act === 'pick' && m.type === 'which') {
       var r = m.d.rows[i];
-      answer(i, v, r.isX ? 'same' : 'diff', '想想這一句的詞是什麼意思？和「' + h(m.d.target) + '」的意思有關嗎？', r.isX ? '這一句要寫「' + h(m.d.target) + '」（' + h(m.d.word) + '），老師幫你選好了。' : '這一句不是「' + h(m.d.target) + '」，老師幫你選好了。');
+      answer(i, v, r.isX ? 'same' : 'diff', '想想這一句的詞是什麼意思？和「' + h(m.d.target) + '」的意思有關嗎？', '先用自己的話說出整句，再試著把這個字放進去讀。', r.isX ? '這一句要寫「' + h(m.d.target) + '」（' + h(m.d.word) + '），老師幫你選好了。' : '這一句不是「' + h(m.d.target) + '」，老師幫你選好了。');
       return render();
     }
     if (act === 'final') {
-      var ok = v === m.answer;
-      if (S.finalPick == null) { S.finalFirst = ok; if (root.ClassResults) root.ClassResults.add(m.uid, 'guided', ok ? 1 : 0, 1); }
-      S.finalPick = v; S.finalOk = ok; tone(ok);
+      var first = S.finalPick == null;
+      var completed = root.GuidedFlow.answerFinal(S, v, m.answer);
+      if (first && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', S.finalFirst ? 1 : 0, 1);
+      tone(completed && !S.finalShown);
       return render();
     }
   }

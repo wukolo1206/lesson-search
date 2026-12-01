@@ -47,9 +47,23 @@
       ['fGrade', 'fYear', 'fCat', 'fDiff', 'fTaught'].forEach(function (id) { $(id).value = ''; });
       $('fKaoguti').checked = false; $('fKw').value = '';
     }
+    if (st.mode === 'all') $('fKw').value = st.kw || '';
+    if (st.mode === 'home') $('fKw').value = '';
     renderNav();
     applyFilter();                   // 會呼叫 renderList → render()
     if (push) window.scrollTo(0, 0);
+  }
+
+  function search() {
+    var kw = $('fKw').value.trim();
+    if (!inited) return;
+    if (STATE.mode !== 'all') {
+      if (kw) go({ mode: 'all', kw: kw }, true);
+      return;
+    }
+    STATE = kw ? { mode: 'all', kw: kw } : { mode: 'all' };
+    try { history.replaceState(STATE, '', C.stateQuery(STATE)); } catch (e) { /* file:// */ }
+    applyFilter();
   }
 
   /* ── 左側欄 ── */
@@ -202,10 +216,11 @@
     // 已教過（另一個分頁或卡片上的按鈕）變了 → 側欄與關卡打勾更新
     window.addEventListener('storage', function (e) { if (e.key === 'taught_questions_v1' && STATE.mode !== 'all') renderNav(); });
     // 保留 ?guided= 讓 openFromUrl 接著打開一起動腦
+    if (st.mode === 'home' && $('fKw').value.trim()) st = { mode: 'all', kw: $('fKw').value.trim() };
     go(st, false);
     if (deep) { try { history.replaceState(STATE, '', C.stateQuery(STATE) + (p.get('guided') ? '&guided=' + encodeURIComponent(deep) : '')); } catch (e) { /* 略 */ } }
     return true;
   }
 
-  root.ClassTopics = { init: init, render: render, go: go, state: function () { return STATE; }, refreshNav: function () { if (inited) renderNav(); }, printUnit: printUnit };
+  root.ClassTopics = { init: init, render: render, go: go, search: search, state: function () { return STATE; }, refreshNav: function () { if (inited) renderNav(); }, printUnit: printUnit };
 })(typeof window !== 'undefined' ? window : globalThis);

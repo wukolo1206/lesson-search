@@ -120,3 +120,24 @@ body:not(.topic-all) .tn-backmap { display: none; }
 .action-bar { flex-wrap: wrap; }
 .action-bar .btn { white-space: nowrap; }
 body.topic-mode .action-bar .btn-reset:not(.tn-backmap) { display: none; }
+
+/* 搜尋在所有講義畫面可用。進階篩選及工具需要時再展開。 */
+.lesson-search {
+  display: flex; gap: 8px; padding: 10px 32px;
+  background: white; border-bottom: 1px solid var(--gray-200);
+}
+.lesson-search .search-input { flex: 1; min-width: 0; max-width: 440px; font-size: 1rem; }
+.lesson-menu > summary {
+  cursor: pointer; width: fit-content; padding: 7px 10px; border-radius: 8px;
+  background: var(--gray-100); color: var(--gray-700); font-size: .88rem;
+}
+.lesson-menu-items { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.lesson-menu[open] { flex: 1 0 100%; }
+@media (max-width: 600px) {
+  .lesson-search { padding: 8px 16px; }
+  .filter-bar { position: static; padding-block: 8px; }
+  .action-bar { padding-block: 8px; }
+  .action-bar .cnt-info { margin-left: 0; }
+  .btn.tn-backmap { padding-inline: 12px; }
+}
+@media print { .lesson-search { display: none !important; } }

@@ -13,7 +13,8 @@
     { cat: '常見錯別字', icon: '✏️', color: '#fb7185', tag: '先想意思，再看部首' },
     { cat: '部首辨識', icon: '🧩', color: '#fbbf24', tag: '部首表示字的意思' },
     { cat: '詞義理解與應用', icon: '💬', color: '#f97316', tag: '找線索，換詞讀一讀' },
-    { cat: '成語', icon: '📜', color: '#2dd4bf', tag: '放回句子讀讀看' }
+    { cat: '成語', icon: '📜', color: '#2dd4bf', tag: '放回句子讀讀看' },
+    { cat: '閱讀理解', icon: '📖', color: '#a3a3a3', tag: '從文句找線索' }
   ];
   var GRADES = ['三年級', '四年級', '五年級', '六年級'];
 
@@ -54,13 +55,15 @@
   function parseState(search) {
     var p;
     try { p = new URLSearchParams(String(search || '')); } catch (e) { return { mode: 'home' }; }
+    var kw = (p.get('kw') || '').trim();
+    if (kw) return { mode: 'all', kw: kw };
     if (p.get('view') === 'all') return { mode: 'all' };
     var t = p.get('t'), g = p.get('g');
     if (t && g) return { mode: 'unit', cat: t, grade: g, idx: Math.max(0, parseInt(p.get('i'), 10) || 0) };
     return { mode: 'home' };
   }
   function stateQuery(st) {
-    if (st.mode === 'all') return '?view=all';
+    if (st.mode === 'all') return '?view=all' + (st.kw ? '&kw=' + encodeURIComponent(st.kw) : '');
     if (st.mode === 'unit') return '?t=' + encodeURIComponent(st.cat) + '&g=' + encodeURIComponent(st.grade) + '&i=' + (st.idx || 0);
     return '';
   }

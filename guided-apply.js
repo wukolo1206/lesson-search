@@ -82,7 +82,7 @@
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) el.innerHTML = '';
+    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -103,6 +103,7 @@
   function render() {
     if (!S) return;
     var el = overlay();
+    var before = root.GuidedFlow.snapshot(el, 'apply');
     var body = '<p class="gp-ask">剛才學到的方法，換一個沒看過的句子也用得上嗎？</p>' + S.list.map(function (it, i) {
       var done = S.done[i];
       var big = it.t === 'char' ? ' gp-big' : '';
@@ -118,13 +119,17 @@
         (S.hint[i] ? '<div class="gp-hint">' + S.hint[i] + '</div>' : '') + info + '</div>';
     }).join('');
     if (allDone()) {
-      var n = S.list.length, f = 0;
-      for (var i = 0; i < n; i++) if (S.first[i]) f++;
+      var n = S.list.length, f = 0, shown = 0;
+      for (var i = 0; i < n; i++) {
+        if (S.first[i]) f++;
+        if (S.tries[i] >= 3) shown++;
+      }
       if (!S.recorded && root.ClassResults) { root.ClassResults.add(S.uid, 'apply', f, n); S.recorded = true; }
       var nx = S.opts.next, mod = S.opts.mod;
       body += '<div class="gp-sum"><div class="gp-frame-lbl">📋 換個句子的學習紀錄（給老師看）</div>' +
-        '<div>新句子一次就答對：' + f + ' / ' + n + ' 句</div></div>' +
-        '<p class="gp-note">' + (f === n ? '全部一次就答對，你真的學會了！' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
+        '<div>新句子一次就答對：' + f + ' / ' + n + ' 句</div>' +
+        '<div>自己修正後答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>' +
+        '<p class="gp-note">' + (f === n ? '這一輪的新句子全部一次答對。' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
         (nx && mod && root[mod] ? '<button class="gp-next glow" data-act="apnext">換一題再試試 →</button>' : '');
     }
     el.innerHTML =
@@ -135,6 +140,13 @@
         '<div class="gp-body">' + body + '</div>' +
         '<div class="gp-foot"><span></span><button class="gp-back" data-act="close">回到講義</button></div>' +
       '</div>';
+    root.GuidedFlow.paint(el, 'apply', before);
+  }
+
+  function secondHint(item) {
+    if (item.t === 'read') return '先讀整句，說出畫線語詞在這裡的意思，再對照聲調。';
+    if (item.t === 'char') return '把候選字分別放進空格，想想哪個字組成的詞符合句意。';
+    return '找關鍵字詞，把選項代入原句再讀一次。';
   }
 
   function onClick(ev) {
@@ -152,6 +164,7 @@
       else {
         S.tries[i] = (S.tries[i] || 0) + 1; tone(false);
         if (S.tries[i] === 1) S.hint[i] = HINT[it.t];
+        else if (S.tries[i] === 2) S.hint[i] = secondHint(it);
         else { S.done[i] = true; S.pick[i] = it.a; S.hint[i] = '答案是「' + h(it.c[it.a]) + '」，老師幫你選好了。看看下面的解釋。'; }
       }
       return render();

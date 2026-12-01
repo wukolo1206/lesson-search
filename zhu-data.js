@@ -106,7 +106,13 @@ var ZhuData = (function () {
     addEntries(tables.sound, charsOfSoundRow, function (row, char, questionId) {
       return { word: (row['詞語'] || '').trim(), char: char, bopomofo: (row['注音'] || '').trim(), gloss: (row['字義說明'] || '').trim(), questionId: questionId, grade: gradeOf(questionId), source: 'sound', optionOf: (row['來源'] || '').trim(), wrongChar: null, correctChar: null };
     });
-    addEntries(tables.shape, charsOfShapeRow, function (row, char, questionId) {
+    var shapeRows = (tables.shape || []).filter(function (row) {
+      var question = questionsById[String(row['題目ID'])];
+      var singleTarget = question && /^多音字\s*[（(]([一-鿿])[)）]$/.exec(question['題目重點'] || '');
+      // A single-character pronunciation question can still have old shape details.
+      return !singleTarget || row['類別'] !== '同音字辨析' || row['字'] === singleTarget[1];
+    });
+    addEntries(shapeRows, charsOfShapeRow, function (row, char, questionId) {
       return { word: (row['語詞'] || '').trim(), char: char, bopomofo: '', gloss: (row['解釋'] || '').trim(), questionId: questionId, grade: gradeOf(questionId), source: 'shape', optionOf: '', wrongChar: null, correctChar: null };
     });
     addEntries(tables.mistake, charsOfMistakeRow, function (row, char, questionId) {

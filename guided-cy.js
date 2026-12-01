@@ -63,6 +63,13 @@
     return n;
   }
 
+  function clueExtras(text, clues, picked) {
+    var ranges = clueRanges(text, clues).filter(Boolean);
+    return Object.keys(picked || {}).filter(function (i) {
+      return picked[i] && !ranges.some(function (r) { return i >= r[0] && i < r[1]; });
+    }).length;
+  }
+
   /* 分兩堆：assign[i] 是 0/1；和老師的分法相同（不管哪一堆叫第一堆）就算對 */
   function samePiles(assign, groups) {
     if (!assign || assign.length !== groups.length) return false;
@@ -120,7 +127,7 @@
 
   var core = {
     buildModel: buildModel, qualifies: qualifies, pickNext: pickNext, swapIn: swapIn,
-    chars: chars, clueHits: clueHits, samePiles: samePiles, setData: setData
+    chars: chars, clueHits: clueHits, clueExtras: clueExtras, samePiles: samePiles, setData: setData
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 
@@ -215,7 +222,7 @@
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) el.innerHTML = '';
+    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -231,7 +238,8 @@
       case 2:
         if (m.kind === 'odd') return S.pileDone;
         return [0, 1, 2, 3].every(function (i) { return S.jDone[i]; });
-      case 3: case 4: return true;
+      case 3: return true;
+      case 4: return Boolean(S.reflection && S.reason != null);
       case 5: return S.finalOk === true;
     }
     return false;
@@ -285,24 +293,26 @@
   }
 
   function viewClue() {
-    var m = S.m, body, total = 0, hit = 0;
+    var m = S.m, body, total = 0, hit = 0, extras = 0;
     if (isMulti()) {
       body = m.options.map(function (o, i) {
         var cs = m.sentences[i].clues;
         total += cs.length; hit += clueHits(o, cs, S.picked[i]);
+        extras += clueExtras(o, cs, S.picked[i]);
         return '<div class="gp-srow"><div class="gp-stext gp-taps">(' + (i + 1) + ') ' + tapLine(o, i, cs) + '</div></div>';
       }).join('');
     } else {
       total = m.clues.length; hit = clueHits(m.sentence, m.clues, S.picked[4]);
+      extras = clueExtras(m.sentence, m.clues, S.picked[4]);
       body = '<div class="gp-q gp-sent gp-taps">' + tapLine(m.sentence, 4, m.clues) + '</div>';
     }
     var ask = isMulti()
-      ? '每一句裡，哪些字詞能幫你判斷<span class="gp-mark">' + h(m.target || '標出來的語詞') + '</span>的意思？點一點（可以點好幾個字，再點一次取消）。'
-      : '句子裡哪些字詞能幫你猜出意思？點一點（可以點好幾個字，再點一次取消）。';
+      ? '每一句裡，哪些字詞能幫你判斷<span class="gp-mark">' + h(m.target || '標出來的語詞') + '</span>的意思？只圈能支持判斷的一小段，再說說原因。'
+      : '句子裡哪些字詞能幫你猜出意思？只圈能支持判斷的一小段，再說說原因。';
     var after = '';
     if (S.revealed) {
       after = '<div class="gp-good">老師找的線索用<span class="gp-ch is-clue" style="display:inline">綠底</span>標出來了。你點到了 ' + hit + ' / ' + total + ' 個線索' +
-        (hit === total ? '，全部找到了！' : hit ? '，很棒！比比看還漏了哪些。' : '。沒關係，看看綠底的字為什麼是線索。') + '</div>' +
+        (extras ? '。另有 ' + extras + ' 個字在參考線索之外。試著縮小範圍，說說哪一段最有幫助。' : hit === total ? '，全部找到了！' : hit ? '，很棒！比比看還漏了哪些。' : '。沒關係，看看綠底的字為什麼是線索。') + '</div>' +
         '<p class="gp-note">你點的字如果不是綠底，也可以說說看為什麼你覺得它有幫助。</p>';
     } else {
       after = '<button class="gp-next glow" data-act="reveal">看看老師找的線索</button>';
@@ -440,9 +450,8 @@
       var cls = on ? (i === m.ans ? ' is-ok' : ' is-no') : '';
       return '<button class="gp-choice' + cls + '" data-act="final" data-i="' + i + '"' + (S.finalOk ? ' disabled' : '') + '>(' + (i + 1) + ') ' + mark(o) + '</button>';
     }).join('');
-    var msg = '';
-    if (S.finalOk) msg = '<div class="gp-good">答對了！你用「找線索、換詞讀一讀」解出了考古題。</div>';
-    else if (S.finalPick != null) msg = '<div class="gp-hint">再想想：回頭看看句子裡的線索，把這個選項放進句子讀一讀，合適嗎？</div>';
+    var msg = root.GuidedFlow.finalMessage(S, '答對了！你用「找線索、換詞讀一讀」解出了考古題。',
+      '重讀題目，想一想題目要找的是什麼。', '回看線索：' + quote((S.m.clues?.length ? S.m.clues : S.m.sentences[S.m.ans].clues).slice(0, 1)) + '。');
     return '<p class="gp-ask">現在自己做做看原題：</p><div class="gp-q">' + stem + '</div>' +
       '<div class="gp-choices col">' + btns + '</div>' + msg + (S.finalOk ? viewSummary() : '');
   }
@@ -452,16 +461,21 @@
     if (m.kind === 'odd') guessLine = '一開始猜：' + (S.guessPick === m.ans ? '猜對了' : '猜錯，後來改正');
     else if (m.kind === 'usage') guessLine = '一開始就判斷對：' + [0, 1, 2, 3].filter(function (i) { return (S.guessUse[i] === 'ok') === (i === m.ans); }).length + ' / 4 句';
     else guessLine = '一開始覺得自己：' + (RATE[S.rate] || '');
-    var total = 0, hit = 0;
-    if (isMulti()) m.options.forEach(function (o, i) { total += m.sentences[i].clues.length; hit += clueHits(o, m.sentences[i].clues, S.picked[i]); });
-    else { total = m.clues.length; hit = clueHits(m.sentence, m.clues, S.picked[4]); }
-    clueLine = '找到線索：' + hit + ' / ' + total + ' 個';
+    var total = 0, hit = 0, extras = 0;
+    function countClues(text, clues, picked) {
+      total += clues.length;
+      hit += clueHits(text, clues, picked);
+      extras += clueExtras(text, clues, picked);
+    }
+    if (isMulti()) m.options.forEach(function (o, i) { countClues(o, m.sentences[i].clues, S.picked[i]); });
+    else countClues(m.sentence, m.clues, S.picked[4]);
+    clueLine = '碰到參考線索：' + hit + ' / ' + total + ' 個' + (extras ? '；另圈了 ' + extras + ' 個字' : '');
     if (m.kind === 'odd') judgeLine = '分兩堆：' + (S.pileFirst ? '第一次就分對' : '試了不只一次');
     else judgeLine = '換詞讀一讀一次就判斷對：' + [0, 1, 2, 3].filter(function (i) { return S.jFirst[i]; }).length + ' / 4 個';
     var next = pickNext(getAll(), m);
     return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div>' +
       '<div>' + guessLine + '</div><div>' + clueLine + '</div><div>' + judgeLine + '</div>' +
-      '<div>原題：' + (S.finalFirst ? '第一次就答對' : '試了不只一次才答對') + '</div></div>' +
+      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
       applyBtn(next) +
       (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(next['題目ID'] || next['題號']) + '">換一題再試試 →</button>' : '');
   }
@@ -474,12 +488,13 @@
   function render() {
     if (!S) return;
     var el = overlay();
+    var before = root.GuidedFlow.snapshot(el, S.step);
     var bar = STEPS.map(function (t, i) {
       return '<span class="gp-step' + (i === S.step ? ' is-now' : i < S.step ? ' is-done' : '') + '">' + (i < S.step ? '✓' : (i + 1)) + ' ' + t + '</span>';
     }).join('');
     var body = [viewGuess, viewClue, viewJudge, viewDict, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    var nextBtn = S.step < 5 ? '<button class="gp-next' + (done ? ' glow' : '') + '" data-act="next"' + (done ? '' : ' disabled') + '>下一步 →</button>' : '';
+    if (S.step === 4) body += root.GuidedFlow.reflection(S, ['前後文裡的線索', '換詞後的句意']);
     el.innerHTML =
       '<div class="gp-panel" data-kind="cy">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：' + h(KIND_TITLE[S.m.kind]) + (S.m.target ? '「<b>' + h(S.m.target) + '</b>」' : '') + '</div>' +
@@ -487,10 +502,8 @@
         '<div class="gp-steps">' + bar + '</div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(STEP_SRC[S.step]) + '</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
-        '<div class="gp-foot">' +
-          (S.step > 0 && S.step < 5 ? '<button class="gp-back" data-act="back">← 上一步</button>' : '<span></span>') +
-          nextBtn + '</div>' +
-      '</div>';
+        root.GuidedFlow.navigation(S, 5, done) + '</div>';
+    root.GuidedFlow.paint(el, S.step, before);
   }
 
   function onInput(ev) {
@@ -504,6 +517,7 @@
     var m = S.m;
     var cs = m.kind === 'usage' ? m.sentences[i].clues : m.clues;
     if (wrongTimes === 1) return '再讀一次整句，和線索' + quote(cs) + '對得上嗎？';
+    if (wrongTimes === 2) return '比較句中的線索' + quote(cs) + '與詞語的意思，再讀一次代換後的句子。';
     var ok = i === m.ans;
     if (m.kind === 'usage') return ok ? '這一句用得對，老師幫你標好了。' : '這一句用得不對，老師幫你標好了。等一下查字典看看為什麼。';
     return '「' + h(m.options[i]) + '」放進句子' + (ok ? '合適' : '不合適') + '，老師幫你標好了。等一下查字典看看為什麼。';
@@ -517,8 +531,7 @@
     var i = Number(b.getAttribute('data-i'));
 
     if (act === 'close') return close();
-    if (act === 'next' && stepDone()) { S.step++; return render(); }
-    if (act === 'back') { S.step--; return render(); }
+    if (root.GuidedFlow.navigate(S, act, v, 5, 1, stepDone())) return render();
     if (act === 'another') { var nid = b.getAttribute('data-id'); close(); return open(nid); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedCY', next: an }); }
     if (act === 'rate') { S.rate = v; return render(); }
@@ -545,7 +558,7 @@
         S.jTries[i] = (S.jTries[i] || 0) + 1;
         tone(false);
         S.jHint[i] = judgeHint(i, S.jTries[i]);
-        if (S.jTries[i] >= 2) { S.jDone[i] = true; S.judge[i] = right; }
+        if (S.jTries[i] >= 3) { S.jDone[i] = true; S.judge[i] = right; }
       }
       return render();
     }
@@ -573,6 +586,8 @@
           S.pileHint = '有句子放錯堆了。讀讀看每句的線索：' + S.m.options.map(function (o, j) {
             return '(' + (j + 1) + ')' + quote(S.m.sentences[j].clues);
           }).join('　');
+        } else if (S.pileTries === 2) {
+          S.pileHint = '每一堆的詞義要能互換。先找出多句共用的意思，再把意思不同的句子放到另一堆。';
         } else {
           S.piles = S.m.pileKey.slice(); S.pileDone = true;
           S.pileHint = '老師幫你分好了。看看堆名，想一想為什麼這樣分。';
@@ -582,10 +597,10 @@
     }
 
     if (act === 'final') {
-      var ok = i === S.m.ans;
-      if (S.finalPick == null) S.finalFirst = ok;
-      if (S.finalPick == null && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', ok ? 1 : 0, 1);
-      S.finalPick = i; S.finalOk = ok; tone(ok);
+      var first = S.finalPick == null;
+      var completed = root.GuidedFlow.answerFinal(S, i, S.m.ans);
+      if (first && root.ClassResults) root.ClassResults.add(S.m.uid, 'guided', S.finalFirst ? 1 : 0, 1);
+      tone(completed && !S.finalShown);
       return render();
     }
   }

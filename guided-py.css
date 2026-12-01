@@ -147,3 +147,16 @@ body.gp-open #lkLauncher { display: none !important; }
 .gp-xj-big small { font-size: .3em; font-weight: 600; color: #6b7280; margin-top: 2px; }
 .gp-xj-big.sm { font-size: 1.8em; display: inline-block; margin: 0; vertical-align: middle; }
 .gp-xj-read { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 1.15em; margin-bottom: 4px; }
+
+/* 修正理由與手機逐組呈現。 */
+.gp-reflect { margin-top: 16px; border-top: 1px solid #e5e7eb; padding-top: 8px; }
+.gp-reflect h3 { margin: 6px 0; font-size: .95em; }
+.gp-group-pager { display: none; }
+.gp-step:focus-visible, .gp-title:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 3px; }
+@media (max-width: 560px) {
+  .gp-group-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .gp-group-pager button:disabled { opacity: .5; cursor: default; }
+  .gp-mobile-hide { display: none; }
+  .gp-steps { padding: 8px 12px; }
+  .gp-src { padding-inline: 12px; }
+}
