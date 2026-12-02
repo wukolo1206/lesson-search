@@ -146,15 +146,44 @@
       '</div>';
   }
 
+  var EDIT_SLOTS = [
+    { original: '校門口', replacement: '教室門口', hint: '你改了地點。他仍然站在原地，再看看哪裡寫出他做了什麼。' },
+    { original: '站著', replacement: '來回走動' },
+    { original: '等了很久', replacement: '只等了一下', hint: '你改了等待時間，動作還是站著。試著改能看出腳步怎麼動的地方。' }
+  ];
+
+  function editRound() {
+    var edit = S.edit;
+    var confirmed = edit.checked && !EDIT_SLOTS[edit.index].hint;
+    var parts = EDIT_SLOTS.map(function (slot, i) {
+      return i === edit.index ? '<mark class="gp-evidence">' + h(slot.replacement) + '</mark>' : h(slot.original);
+    });
+    var controls = EDIT_SLOTS.map(function (slot, i) {
+      return '<button type="button" class="gp-choice sm' + (i === edit.index ? ' is-on' : '') + '" data-act="edit-slot" data-i="' + i +
+        '" aria-pressed="' + (i === edit.index) + '"' + (confirmed ? ' disabled' : '') +
+        '>改「' + h(slot.original) + '」</button>';
+    }).join('');
+    var feedback = '';
+    if (edit.checked) {
+      feedback = confirmed ? '<div class="gp-good" role="status">只改動作就成立了。人在同一處附近來回走動，就可以說他在「徘徊」。</div>'
+        : '<div class="gp-hint" role="status">' + h(EDIT_SLOTS[edit.index].hint) + '</div>';
+    }
+    return '<div class="gp-srow"><p class="gp-ask">只改一處，讓「徘徊」能用來描述他的動作。</p>' +
+      '<div class="gp-stext gp-sent" aria-live="polite">他在' + parts[0] + parts[1] + '等同學，' + parts[2] + '。</div>' +
+      '<div class="gp-choices">' + controls + '</div>' + feedback +
+      '<button type="button" class="gp-next" data-act="edit-check"' +
+      (edit.index === null || edit.checked ? ' disabled' : '') + '>檢查這個改法</button></div>';
+  }
+
   function render() {
     if (!S) return;
     var el = overlay();
     var kind = S.active.kind;
-    var step = S.peer ? 'peer' : kind;
+    var step = S.peer ? 'peer' : S.edit ? 'edit' : kind;
     var before = root.GuidedFlow.snapshot(el, step);
     var intro = kind === 'applyWrite' ? '讀音比較做完了，接著可以練習看意思選字。'
       : '剛才學到的方法，換一個沒看過的句子也用得上嗎？';
-    var body = S.peer ? peerRound() : '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
+    var body = S.peer ? peerRound() : S.edit ? editRound() : '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
       var it = S.list[i];
       var done = S.done[i];
       var big = it.t === 'char' ? ' gp-big' : '';
@@ -169,7 +198,7 @@
         '<div class="gp-choices' + (it.t === 'mean' ? ' col' : '') + '">' + btns + '</div>' +
         (S.hint[i] ? '<div class="gp-hint">' + S.hint[i] + '</div>' : '') + info + '</div>';
     }).join('');
-    if (!S.peer && allDone()) {
+    if (step === kind && allDone()) {
       var n = S.active.indexes.length, f = 0, shown = 0;
       S.active.indexes.forEach(function (i) {
         if (S.first[i]) f++;
@@ -184,6 +213,7 @@
         '<div>新句子一次就答對：' + f + ' / ' + n + ' 句</div>' +
         '<div>自己修正後答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>' +
         '<p class="gp-note">' + (f === n ? '這一輪的新句子全部一次答對。' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
+        (S.uid === '104' ? '<button type="button" class="gp-back" data-act="edit-start">只改一處，讓句子成立 →</button> ' : '') +
         (S.peerDone ? '<p class="gp-note" data-peer-done tabindex="-1">已完成兩輪同伴核對</p>' : '') +
         (kind === 'applyRead' && S.uid === '3' && !S.peerDone
           ? '<button type="button" class="gp-back" data-act="pair-start">兩人輪流念 →</button> ' : '') +
@@ -192,12 +222,13 @@
     }
     el.innerHTML =
       '<div class="gp-panel" data-kind="apply">' +
-        '<div class="gp-top"><div class="gp-title">✏️ ' + (S.peer ? '一人先念，一人核對' : kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
+        '<div class="gp-top"><div class="gp-title">✏️ ' + (S.peer ? '一人先念，一人核對' : S.edit ? '只改一處，讓句子成立' : kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
           '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">讀音、詞語與解釋：教育部《國語辭典簡編本》</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
         '<div class="gp-foot"><span></span>' + (S.peer
           ? '<button type="button" class="gp-back" data-act="pair-back">回到練習結果</button>'
+          : S.edit ? '<button type="button" class="gp-back" data-act="edit-back">回到練習結果</button>'
           : '<button class="gp-back" data-act="close">回到講義</button>') + '</div>' +
       '</div>';
     root.GuidedFlow.paint(el, step, before);
@@ -217,6 +248,31 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act');
     if (act === 'close') return close();
+    if (act === 'edit-start' && S.uid === '104' && allDone()) {
+      S.edit = { index: null, checked: false };
+      return render();
+    }
+    if (S.edit) {
+      if (act === 'edit-slot') {
+        S.edit.index = Number(b.getAttribute('data-i'));
+        S.edit.checked = false;
+        return render();
+      }
+      if (act === 'edit-check') {
+        S.edit.checked = true;
+        render();
+        if (!EDIT_SLOTS[S.edit.index].hint) {
+          return overlay().querySelector('[data-act="edit-back"]').focus();
+        }
+        return;
+      }
+      if (act === 'edit-back') {
+        S.edit = null;
+        render();
+        return overlay().querySelector('[data-act="edit-start"]').focus();
+      }
+      return;
+    }
     if (act === 'pair-start' && S.uid === '3' && S.active.kind === 'applyRead' && allDone()) {
       S.peer = { words: S.list[S.active.indexes[0]].pair, index: 0, revealed: false };
       render();
