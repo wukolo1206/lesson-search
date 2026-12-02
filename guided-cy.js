@@ -93,7 +93,7 @@
     var m = {
       uid: uid, grade: q['年級'] || '', kind: d.kind, q: d.q, sentence: d.sentence, target: d.target,
       options: d.options, answer: d.answer, ans: Number(d.answer) - 1,
-      clues: d.clues || [], why: d.why || '', reflection: d.reflection, contrast: d.contrast, sentences: d.sentences || [], groups: d.groups || [], dict: d.dict || []
+      clues: d.clues || [], why: d.why || '', reflection: d.reflection, contrast: d.contrast, finalFeedback: d.finalFeedback, sentences: d.sentences || [], groups: d.groups || [], dict: d.dict || []
     };
     if (m.kind === 'odd' || m.kind === 'usage') {
       if (m.sentences.length !== 4) return null;
@@ -111,6 +111,14 @@
       for (var c = 0; c < m.clues.length; c++) if (m.sentence.indexOf(m.clues[c]) < 0) return null;
     }
     return m;
+  }
+
+  function finalFeedback(model, state) {
+    if (!model.finalFeedback) return;
+    if (state.finalShown) return model.why;
+    if (state.finalOk || state.finalPick == null) return;
+    var hints = model.finalFeedback[model.options[state.finalPick]];
+    return hints && hints[state.finalTries - 1];
   }
 
   function contrastMatches(spec, state) {
@@ -139,7 +147,7 @@
 
   var core = {
     buildModel: buildModel, qualifies: qualifies, pickNext: pickNext, swapIn: swapIn,
-    chars: chars, clueHits: clueHits, clueExtras: clueExtras, contrastMatches: contrastMatches, reflectionReady: reflectionReady, samePiles: samePiles, setData: setData
+    chars: chars, clueHits: clueHits, clueExtras: clueExtras, contrastMatches: contrastMatches, finalFeedback: finalFeedback, reflectionReady: reflectionReady, samePiles: samePiles, setData: setData
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 
@@ -504,9 +512,10 @@
       var cls = on ? (i === m.ans ? ' is-ok' : ' is-no') : '';
       return '<button class="gp-choice' + cls + '" data-act="final" data-i="' + i + '"' + (S.finalOk ? ' disabled' : '') + '>(' + (i + 1) + ') ' + mark(o) + '</button>';
     }).join('');
+    var hint = finalFeedback(m, S);
     var msg = root.GuidedFlow.finalMessage(S, '答對了！你用「找線索、換詞讀一讀」解出了考古題。',
-      '重讀題目，想一想題目要找的是什麼。',
-      m.reflection ? '「餐廳門外」是地點，「很久」是時間。試著把選項代回原句，找出能說明動作的詞義。'
+      hint ? h(hint) : '重讀題目，想一想題目要找的是什麼。',
+      hint ? h(hint) : m.reflection ? '「餐廳門外」是地點，「很久」是時間。試著把選項代回原句，找出能說明動作的詞義。'
         : '回看線索：' + quote((m.clues.length ? m.clues : m.sentences[m.ans].clues).slice(0, 1)) + '。');
     return '<p class="gp-ask">現在自己做做看原題：</p><div class="gp-q">' + stem + '</div>' +
       '<div class="gp-choices col">' + btns + '</div>' + msg + (S.finalOk ? viewSummary() : '');
