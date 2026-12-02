@@ -93,7 +93,7 @@
     var m = {
       uid: uid, grade: q['年級'] || '', kind: d.kind, q: d.q, sentence: d.sentence, target: d.target,
       options: d.options, answer: d.answer, ans: Number(d.answer) - 1,
-      clues: d.clues || [], why: d.why || '', reflection: d.reflection, sentences: d.sentences || [], groups: d.groups || [], dict: d.dict || []
+      clues: d.clues || [], why: d.why || '', reflection: d.reflection, contrast: d.contrast, sentences: d.sentences || [], groups: d.groups || [], dict: d.dict || []
     };
     if (m.kind === 'odd' || m.kind === 'usage') {
       if (m.sentences.length !== 4) return null;
@@ -111,6 +111,12 @@
       for (var c = 0; c < m.clues.length; c++) if (m.sentence.indexOf(m.clues[c]) < 0) return null;
     }
     return m;
+  }
+
+  function contrastMatches(spec, state) {
+    return state.scene === spec.answer && spec.scenes.every(function (scene, i) {
+      return state.clues[i] === scene.clue;
+    });
   }
 
   function reflectionReady(state) {
@@ -133,7 +139,7 @@
 
   var core = {
     buildModel: buildModel, qualifies: qualifies, pickNext: pickNext, swapIn: swapIn,
-    chars: chars, clueHits: clueHits, clueExtras: clueExtras, reflectionReady: reflectionReady, samePiles: samePiles, setData: setData
+    chars: chars, clueHits: clueHits, clueExtras: clueExtras, contrastMatches: contrastMatches, reflectionReady: reflectionReady, samePiles: samePiles, setData: setData
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 
@@ -217,6 +223,7 @@
       q: q, m: m, step: 0,
       rate: null, guessText: '', guessPick: null, guessUse: {},
       picked: [{}, {}, {}, {}, {}], revealed: false,
+      contrast: m.contrast ? { scene: null, clues: [null, null], sceneTries: 0, clueTries: 0, done: false } : null,
       judge: {}, jTries: {}, jDone: {}, jFirst: {}, jHint: {},
       piles: [null, null, null, null], pileSel: null, pileTries: 0, pileDone: false, pileFirst: false, pileHint: '',
       reviseText: '',
@@ -240,7 +247,7 @@
         if (m.kind === 'odd') return S.guessPick != null;
         if (m.kind === 'usage') return [0, 1, 2, 3].every(function (i) { return S.guessUse[i]; });
         return !!S.rate;
-      case 1: return S.revealed;
+      case 1: return m.contrast ? S.contrast.done : S.revealed;
       case 2:
         if (m.kind === 'odd') return S.pileDone;
         return [0, 1, 2, 3].every(function (i) { return S.jDone[i]; });
@@ -298,7 +305,43 @@
     }).join('');
   }
 
+  function viewContrast() {
+    var m = S.m, spec = m.contrast, state = S.contrast;
+    var names = ['甲', '乙'];
+    var chosen = state.scene === spec.answer;
+    var ask = chosen ? '每一句各圈出一個片段，讓同學看見兩人的動作有什麼不同。'
+      : '兩個人都在等人。哪一句可以用「' + h(m.target) + '」描述那個人的動作？';
+    var rows = spec.scenes.map(function (scene, i) {
+      var text = scene.parts.map(function (part, j) {
+        if (!chosen) return h(part);
+        if (state.done) return scene.clue === j ? '<mark class="gp-ch is-clue">' + h(part) + '</mark>' : h(part);
+        var picked = state.clues[i] === j;
+        return '<button type="button" class="gp-ch' + (picked ? ' is-picked' : '') +
+          '" data-act="contrast-clue" data-i="' + i + '" data-v="' + j +
+          '" aria-pressed="' + picked + '" aria-label="' + names[i] + '句：' + h(part) + '">' + h(part) + '</button>';
+      }).join('');
+      return '<div class="gp-srow"><div class="gp-stext gp-sent">' + names[i] + '　' + text + '</div>' +
+        (chosen ? '' : '<button type="button" class="gp-choice sm' + (state.scene === i ? ' is-no' : '') +
+          '" data-act="contrast-scene" data-i="' + i + '">選 ' + names[i] + ' 句</button>') + '</div>';
+    }).join('');
+    var footer = '';
+    if (state.done) {
+      footer = '<div class="gp-good" role="status">' + (state.sceneTries >= 3 || state.clueTries >= 3 ? '示範：' : '') +
+        h(spec.explanation) + '</div><p class="gp-note">回到原題</p><div class="gp-q">' + mark(m.sentence) +
+        '</div><p class="gp-note">' + h(m.why) + '</p>';
+    } else if (chosen) {
+      var hasTwo = state.clues.every(function (clue) { return clue != null; });
+      footer = '<button type="button" class="gp-next' + (hasTwo ? ' glow' : '') + '" data-act="contrast-check"' +
+        (hasTwo ? '' : ' disabled') + '>確認兩句線索</button>';
+    }
+    var hint = !state.done && (!chosen ? spec.sceneHints[state.sceneTries - 1]
+      : spec.clueHints[state.clueTries - 1] || (state.sceneTries >= 3 ? '示範選 ' + names[spec.answer] + ' 句。現在請圈出兩句的動作。' : ''));
+    return '<p class="gp-ask">' + ask + '</p>' + rows +
+      (hint ? '<div class="gp-hint" role="status">' + h(hint) + '</div>' : '') + footer;
+  }
+
   function viewClue() {
+    if (S.m.contrast) return viewContrast();
     var m = S.m, body, total = 0, hit = 0, extras = 0;
     if (isMulti()) {
       body = m.options.map(function (o, i) {
@@ -482,7 +525,9 @@
     }
     if (isMulti()) m.options.forEach(function (o, i) { countClues(o, m.sentences[i].clues, S.picked[i]); });
     else countClues(m.sentence, m.clues, S.picked[4]);
-    clueLine = '碰到參考線索：' + hit + ' / ' + total + ' 個' + (extras ? '；另圈了 ' + extras + ' 個字' : '');
+    clueLine = S.contrast
+      ? '兩句對照：' + (S.contrast.sceneTries >= 3 || S.contrast.clueTries >= 3 ? '看示範後完成' : '自己找出兩句的動作')
+      : '碰到參考線索：' + hit + ' / ' + total + ' 個' + (extras ? '；另圈了 ' + extras + ' 個字' : '');
     if (m.kind === 'odd') judgeLine = '分兩堆：' + (S.pileFirst ? '第一次就分對' : '試了不只一次');
     else judgeLine = '換詞讀一讀一次就判斷對：' + [0, 1, 2, 3].filter(function (i) { return S.jFirst[i]; }).length + ' / 4 個';
     var next = pickNext(getAll(), m);
@@ -503,6 +548,7 @@
     var el = overlay();
     var before = root.GuidedFlow.snapshot(el, S.step);
     var bar = STEPS.map(function (t, i) {
+      if (S.m.contrast && i === 1) t = '兩句對照';
       return '<span class="gp-step' + (i === S.step ? ' is-now' : i < S.step ? ' is-done' : '') + '">' + (i < S.step ? '✓' : (i + 1)) + ' ' + t + '</span>';
     }).join('');
     var body = [viewGuess, viewClue, viewJudge, viewDict, viewRevise, viewFinal][S.step]();
@@ -523,7 +569,7 @@
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：' + h(KIND_TITLE[S.m.kind]) + (S.m.target ? '「<b>' + h(S.m.target) + '</b>」' : '') + '</div>' +
           '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-steps">' + bar + '</div>' +
-        '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(STEP_SRC[S.step]) + '</span></div>' +
+        '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(S.m.contrast && S.step === 1 ? '比較兩句的動作，再用詞義核對。' : STEP_SRC[S.step]) + '</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
         root.GuidedFlow.navigation(S, 5, done) + '</div>';
     root.GuidedFlow.paint(el, S.step, before);
@@ -560,6 +606,28 @@
     if (act === 'rate') { S.rate = v; return render(); }
     if (act === 'gpick') { S.guessPick = i; return render(); }
     if (act === 'guse') { S.guessUse[i] = v; return render(); }
+
+    if (act.startsWith('contrast-') && S.step === 1 && S.m.contrast) {
+      var spec = S.m.contrast, state = S.contrast;
+      if (state.done) return;
+      if (act === 'contrast-scene') {
+        state.scene = i;
+        if (i !== spec.answer) {
+          state.sceneTries++;
+          if (state.sceneTries >= 3) state.scene = spec.answer;
+        }
+        tone(i === spec.answer);
+      } else if (state.scene === spec.answer && act === 'contrast-clue') {
+        var part = Number(v);
+        state.clues[i] = state.clues[i] === part ? null : part;
+      } else if (state.scene === spec.answer && act === 'contrast-check') {
+        var right = contrastMatches(spec, state);
+        if (!right) state.clueTries++;
+        state.done = right || state.clueTries >= 3;
+        tone(right);
+      }
+      return render();
+    }
 
     if (act === 'tap') {
       var si = Number(b.getAttribute('data-s')), k = Number(b.getAttribute('data-k'));
