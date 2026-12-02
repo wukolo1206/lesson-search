@@ -80,7 +80,11 @@
       el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
       document.body.appendChild(el);
     }
-    if (!el._apBound) { el.addEventListener('click', onClick); el._apBound = true; }
+    if (!el._apBound) {
+      el.addEventListener('click', onClick);
+      el.addEventListener('submit', submitGroup);
+      el._apBound = true;
+    }
     return el;
   }
 
@@ -175,15 +179,68 @@
       (edit.index === null || edit.checked ? ' disabled' : '') + '>檢查這個改法</button></div>';
   }
 
+  function groupRound() {
+    var group = S.group;
+    var author = group.author;
+    var reviewer = group.reviewer;
+    if (reviewer) {
+      return '<div class="gp-srow"><p class="gp-ask">' + (author.decision === reviewer.decision ? '兩組判斷相同' : '兩組判斷不同') + '</p>' +
+        '<div class="gp-stext gp-sent gp-group-sentence">' + h(author.sentence) + '</div>' +
+        '<p data-group-author><b>出題組：</b>' + (author.decision === 'yes' ? '適合' : '不適合') + '。線索是「' + h(author.clue) + '」。</p>' +
+        '<p data-group-reviewer><b>作答組：</b>' + (reviewer.decision === 'yes' ? '適合' : '不適合') + '。線索是「' + h(reviewer.clue) + '」。</p>' +
+        '<p class="gp-note">請兩組說說各自的線索。想一想，句子有寫到人在同一處附近來回走動嗎？</p></div>';
+    }
+    return '<form class="gp-srow gp-group-form" data-group-form>' +
+      (author ? '<p class="gp-ask">作答組先讀例句，再選判斷和線索。</p>' +
+        '<div class="gp-stext gp-sent gp-group-sentence">' + h(author.sentence) + '</div>'
+        : '<p class="gp-ask">出題組寫一個等人的例句。先別寫「徘徊」，也不用寫真實姓名。</p>' +
+          '<label>例句<textarea name="sentence" rows="2" maxlength="100" required></textarea></label>') +
+      '<label>' + (author ? '' : '出題組的判斷 · ') + '能用「徘徊」描述這個人的動作嗎？' +
+        '<select name="decision" required><option value="">請選擇</option><option value="yes">適合</option><option value="no">不適合</option></select></label>' +
+      '<label>從例句抄一小段作為線索<input name="clue" type="text" maxlength="40" required></label>' +
+      '<p class="gp-hint" role="alert" hidden></p>' +
+      '<button type="submit" class="gp-next">' + (author ? '送出，看兩組的判斷' : '藏好判斷，交給另一組') + '</button>' +
+      (author ? '' : '<p class="gp-note">送出後，把這台裝置交給另一組。</p>') + '</form>';
+  }
+
+  function submitGroup(ev) {
+    var form = ev.target;
+    if (!S || !S.group || !form.hasAttribute('data-group-form')) return;
+    ev.preventDefault();
+    var group = S.group;
+    var draft = form.elements.sentence;
+    var sentenceText = draft ? draft.value.trim() : group.author.sentence;
+    var clue = form.elements.clue.value.trim();
+    var error = form.querySelector('[role="alert"]');
+    if (!sentenceText || (draft && sentenceText.includes('徘徊'))) {
+      error.textContent = '請寫一句例句，先把「徘徊」留給另一組判斷。';
+      error.hidden = false;
+      draft.focus();
+      return;
+    }
+    if (!clue || clue === sentenceText || !sentenceText.includes(clue)) {
+      error.textContent = '請從例句抄一小段作為線索。';
+      error.hidden = false;
+      form.elements.clue.focus();
+      return;
+    }
+    var answer = { decision: form.elements.decision.value, clue: clue };
+    if (draft) {
+      answer.sentence = sentenceText;
+      group.author = answer;
+    } else group.reviewer = answer;
+    render();
+  }
+
   function render() {
     if (!S) return;
     var el = overlay();
     var kind = S.active.kind;
-    var step = S.peer ? 'peer' : S.edit ? 'edit' : kind;
+    var step = S.peer ? 'peer' : S.edit ? 'edit' : S.group ? 'group' : kind;
     var before = root.GuidedFlow.snapshot(el, step);
     var intro = kind === 'applyWrite' ? '讀音比較做完了，接著可以練習看意思選字。'
       : '剛才學到的方法，換一個沒看過的句子也用得上嗎？';
-    var body = S.peer ? peerRound() : S.edit ? editRound() : '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
+    var body = S.peer ? peerRound() : S.edit ? editRound() : S.group ? groupRound() : '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
       var it = S.list[i];
       var done = S.done[i];
       var big = it.t === 'char' ? ' gp-big' : '';
@@ -214,6 +271,7 @@
         '<div>自己修正後答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>' +
         '<p class="gp-note">' + (f === n ? '這一輪的新句子全部一次答對。' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
         (S.uid === '104' ? '<button type="button" class="gp-back" data-act="edit-start">只改一處，讓句子成立 →</button> ' : '') +
+        (S.uid === '104' ? '<button type="button" class="gp-back" data-act="group-start">出給別組判 →</button> ' : '') +
         (S.peerDone ? '<p class="gp-note" data-peer-done tabindex="-1">已完成兩輪同伴核對</p>' : '') +
         (kind === 'applyRead' && S.uid === '3' && !S.peerDone
           ? '<button type="button" class="gp-back" data-act="pair-start">兩人輪流念 →</button> ' : '') +
@@ -222,13 +280,14 @@
     }
     el.innerHTML =
       '<div class="gp-panel" data-kind="apply">' +
-        '<div class="gp-top"><div class="gp-title">✏️ ' + (S.peer ? '一人先念，一人核對' : S.edit ? '只改一處，讓句子成立' : kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
+        '<div class="gp-top"><div class="gp-title">✏️ ' + (S.peer ? '一人先念，一人核對' : S.edit ? '只改一處，讓句子成立' : S.group ? '自己找例子，出給別組判' : kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
           '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">讀音、詞語與解釋：教育部《國語辭典簡編本》</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
         '<div class="gp-foot"><span></span>' + (S.peer
           ? '<button type="button" class="gp-back" data-act="pair-back">回到練習結果</button>'
           : S.edit ? '<button type="button" class="gp-back" data-act="edit-back">回到練習結果</button>'
+          : S.group ? '<button type="button" class="gp-back" data-act="group-back">回到練習結果</button>'
           : '<button class="gp-back" data-act="close">回到講義</button>') + '</div>' +
       '</div>';
     root.GuidedFlow.paint(el, step, before);
@@ -248,6 +307,15 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act');
     if (act === 'close') return close();
+    if (act === 'group-start' && S.uid === '104' && allDone()) {
+      S.group = {};
+      return render();
+    }
+    if (act === 'group-back' && S.group) {
+      S.group = null;
+      render();
+      return overlay().querySelector('[data-act="group-start"]').focus();
+    }
     if (act === 'edit-start' && S.uid === '104' && allDone()) {
       S.edit = { index: null, checked: false };
       return render();
