@@ -26,15 +26,18 @@
     return '<div class="gp-hint" role="status">' + (state.finalTries === 1 ? firstHint : secondHint) + '</div>';
   }
 
-  function reflection(state, reasons) {
+  function reflection(state, reasons, options) {
     function choice(act, value, label, picked) {
       return '<button type="button" class="gp-choice sm' + (picked ? ' is-on' : '') + '" data-act="' + act +
         '" data-v="' + value + '" aria-pressed="' + Boolean(picked) + '">' + label + '</button>';
     }
-    return '<section class="gp-reflect"><h3>現在的想法</h3><div class="gp-choices">' +
+    var settings = options || {};
+    var change = settings.skipComparison ? '' : '<h3>現在的想法</h3><div class="gp-choices">' +
       choice('reflect', 'keep', '我維持原來的想法', state.reflection === 'keep') +
       choice('reflect', 'change', '我改了想法', state.reflection === 'change') +
-      '</div><h3>哪一項線索幫了你？</h3><div class="gp-choices">' +
+      '</div>';
+    return '<section class="gp-reflect">' + change + '<h3>' +
+      (settings.question || '哪一項線索幫了你？') + '</h3><div class="gp-choices">' +
       reasons.map(function (label, i) { return choice('reason', i, label, state.reason === String(i)); }).join('') + '</div></section>';
   }
 

@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   var KEY = 'ziyin_class_results_v1';
-  var KINDS = { guided: '原題', apply: '換個句子' };
+  var KINDS = { guided: '原題', apply: '換個句子', applyRead: '讀音比較', applyWrite: '字形延伸' };
 
   function today(d) {
     d = d || new Date();
@@ -48,7 +48,7 @@
   /* 題目卡上那一行：「原題：11/15 第一次就對｜換個句子：11/15 1/2 → 11/18 2/2」 */
   function line(list) {
     var s = summary(list), parts = [];
-    ['guided', 'apply'].forEach(function (k) {
+    Object.keys(KINDS).forEach(function (k) {
       if (!s[k]) return;
       var t = KINDS[k] + '：' + md(s[k].first.d) + ' ' + score(s[k].first);
       if (s[k].last) t += ' → ' + md(s[k].last.d) + ' ' + score(s[k].last);

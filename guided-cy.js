@@ -93,7 +93,7 @@
     var m = {
       uid: uid, grade: q['年級'] || '', kind: d.kind, q: d.q, sentence: d.sentence, target: d.target,
       options: d.options, answer: d.answer, ans: Number(d.answer) - 1,
-      clues: d.clues || [], why: d.why || '', sentences: d.sentences || [], groups: d.groups || [], dict: d.dict || []
+      clues: d.clues || [], why: d.why || '', reflection: d.reflection, sentences: d.sentences || [], groups: d.groups || [], dict: d.dict || []
     };
     if (m.kind === 'odd' || m.kind === 'usage') {
       if (m.sentences.length !== 4) return null;
@@ -113,6 +113,12 @@
     return m;
   }
 
+  function reflectionReady(state) {
+    var spec = state.m.reflection;
+    if (!spec) return Boolean(state.reflection && state.reason != null);
+    return Boolean(!state.guessText.trim() || state.reflection) && state.reason === String(spec.answer);
+  }
+
   function qualifies(q) { return !!buildModel(q); }
 
   function pickNext(all, current) {
@@ -127,7 +133,7 @@
 
   var core = {
     buildModel: buildModel, qualifies: qualifies, pickNext: pickNext, swapIn: swapIn,
-    chars: chars, clueHits: clueHits, clueExtras: clueExtras, samePiles: samePiles, setData: setData
+    chars: chars, clueHits: clueHits, clueExtras: clueExtras, reflectionReady: reflectionReady, samePiles: samePiles, setData: setData
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 
@@ -239,7 +245,7 @@
         if (m.kind === 'odd') return S.pileDone;
         return [0, 1, 2, 3].every(function (i) { return S.jDone[i]; });
       case 3: return true;
-      case 4: return Boolean(S.reflection && S.reason != null);
+      case 4: return reflectionReady(S);
       case 5: return S.finalOk === true;
     }
     return false;
@@ -429,6 +435,11 @@
     }
     var said = S.guessText.trim();
     var ansWord = m.options[m.ans];
+    if (m.reflection) {
+      var original = said ? '<p class="gp-ask">一開始你以為：「' + h(said) + '」</p>' : '';
+      return original + '<div class="gp-q">' + mark(m.sentence) + '</div>' +
+        '<p class="gp-note">查過辭典，「' + h(m.target) + '」在這句的意思是「' + h(ansWord) + '」。</p>';
+    }
     return '<p class="gp-ask">一開始你的想法：</p>' +
       '<div class="gp-q">' + (said ? '「' + h(said) + '」' : '（沒有寫下來）') + '　<span class="gp-ex">你覺得自己：' + h(RATE[S.rate] || '') + '</span></div>' +
       '<p class="gp-ask">現在知道了：' + (m.kind === 'fill' ? '□ 要填「' + h(ansWord) + '」' : '「' + h(m.target) + '」在這句的意思是「' + h(ansWord) + '」') + '。想法要修正或補充嗎？</p>' +
@@ -451,7 +462,9 @@
       return '<button class="gp-choice' + cls + '" data-act="final" data-i="' + i + '"' + (S.finalOk ? ' disabled' : '') + '>(' + (i + 1) + ') ' + mark(o) + '</button>';
     }).join('');
     var msg = root.GuidedFlow.finalMessage(S, '答對了！你用「找線索、換詞讀一讀」解出了考古題。',
-      '重讀題目，想一想題目要找的是什麼。', '回看線索：' + quote((S.m.clues?.length ? S.m.clues : S.m.sentences[S.m.ans].clues).slice(0, 1)) + '。');
+      '重讀題目，想一想題目要找的是什麼。',
+      m.reflection ? '「餐廳門外」是地點，「很久」是時間。試著把選項代回原句，找出能說明動作的詞義。'
+        : '回看線索：' + quote((m.clues.length ? m.clues : m.sentences[m.ans].clues).slice(0, 1)) + '。');
     return '<p class="gp-ask">現在自己做做看原題：</p><div class="gp-q">' + stem + '</div>' +
       '<div class="gp-choices col">' + btns + '</div>' + msg + (S.finalOk ? viewSummary() : '');
   }
@@ -494,7 +507,17 @@
     }).join('');
     var body = [viewGuess, viewClue, viewJudge, viewDict, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    if (S.step === 4) body += root.GuidedFlow.reflection(S, ['前後文裡的線索', '換詞後的句意']);
+    if (S.step === 4) {
+      var spec = S.m.reflection;
+      var reasons = spec ? spec.options.map(h) : ['前後文裡的線索', '換詞後的句意'];
+      body += root.GuidedFlow.reflection(S, reasons, spec ? {
+        skipComparison: !S.guessText.trim(),
+        question: '原句的線索和詞義各告訴你什麼？',
+      } : null);
+      if (spec && S.reason != null && S.reason !== String(spec.answer)) {
+        body += '<div class="gp-hint" role="status">' + h(spec.retry) + '</div>';
+      }
+    }
     el.innerHTML =
       '<div class="gp-panel" data-kind="cy">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：' + h(KIND_TITLE[S.m.kind]) + (S.m.target ? '「<b>' + h(S.m.target) + '</b>」' : '') + '</div>' +

@@ -14,7 +14,20 @@
   function has(uid) { return items(uid).length > 0; }
 
   /* 句子顯示用的片段：read 把「詞」框出並標出字；char 的 □；word 的 ＿＿；mean 的「詞」 */
+  function practiceSets(list) {
+    var main = [], extension = [];
+    var hasComparison = list.some(function (item) { return item.t === 'compare'; });
+    list.forEach(function (item, index) {
+      (hasComparison && item.t !== 'compare' ? extension : main).push(index);
+    });
+    return {
+      primary: { kind: hasComparison ? 'applyRead' : 'apply', indexes: main },
+      extension: extension.length ? { kind: 'applyWrite', indexes: extension } : null
+    };
+  }
+
   function parts(it) {
+    if (it.t === 'compare') return { pair: it.pair };
     var s = it.s;
     if (it.t === 'char') { var i = s.indexOf('□'); return { before: s.slice(0, i), blank: '□', after: s.slice(i + 1) }; }
     if (it.t === 'word') { var j = s.indexOf('＿＿'); return { before: s.slice(0, j), blank: '＿＿', after: s.slice(j + 2) }; }
@@ -22,18 +35,20 @@
     return { before: s.slice(0, m.index), word: m[1], after: s.slice(m.index + m[0].length) };
   }
 
-  var core = { has: has, items: items, parts: parts, setData: setData };
+  var core = { has: has, items: items, parts: parts, practiceSets: practiceSets, setData: setData };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 
   var S = null, audio = null;
   var SOURCE = '各教材統整活動：把學到的方法用在新的句子（4-1-3「我會完成句子」、3-1-5 統整活動）';
   var ASK = {
+    compare: function () { return '兩個標出來的字，讀音相同嗎？'; },
     read: function (it) { return '「' + h(it.w) + '」的「' + h(it.ch) + '」在這裡讀什麼？'; },
     char: function () { return '□ 裡要填哪一個字？'; },
     word: function () { return '＿＿ 裡放哪一個最合適？'; },
     mean: function (it) { return '「' + h(parts(it).word) + '」在這句話裡是什麼意思？'; }
   };
   var HINT = {
+    compare: '先把兩個語詞各念一次，再注意標出來的字。',
     read: '想想這個語詞的意思，它和哪一個讀音的意思一樣？',
     char: '先想這個詞是什麼意思，再看哪一個字的部首和意思有關。',
     word: '找找句子裡的線索，把每個選項放進去讀讀看。',
@@ -74,7 +89,9 @@
     var list = items(uid);
     if (!list.length) return;
     ['GuidedPY', 'GuidedCZ', 'GuidedCY', 'GuidedXJ', 'GuidedSD'].forEach(function (k) { if (root[k] && root[k].close) root[k].close(); });
+    var sets = practiceSets(list);
     S = { uid: String(uid), list: list, opts: opts || {}, pick: {}, tries: {}, done: {}, first: {}, hint: {},
+          active: sets.primary, sets: sets, recorded: {},
           order: list.map(function (it) { return shuffleIdx(it.c.length); }) };
     document.body.classList.add('gp-open');
     render();
@@ -88,23 +105,39 @@
   }
 
   function sentence(it, i) {
+    if (it.t === 'compare') {
+      var index = 0;
+      return h(it.s).replace(/「(.+?)」/g, function (_, word) {
+        var target = h(it.pair[index++].ch);
+        return '「' + word.replace(target, '<span class="gp-mark">' + target + '</span>') + '」';
+      });
+    }
     var p = parts(it);
     if (it.t === 'read') {
       var w = h(p.word).replace(h(it.ch), '<span class="gp-mark">' + h(it.ch) + '</span>');
       return h(p.before) + '<u class="gp-ap-w">' + w + '</u>' + h(p.after);
     }
-    if (it.t === 'mean') return h(p.before) + '<span class="gp-mark">' + h(p.word) + '</span>' + h(p.after);
+    if (it.t === 'mean') {
+      var clue = S.tries[i] >= 2 && it.clue;
+      var after = h(p.after);
+      if (clue) after = after.replace(h(clue), '<mark class="gp-evidence">' + h(clue) + '</mark>');
+      return h(p.before) + '<span class="gp-mark">' + h(p.word) + '</span>' + after;
+    }
     var fill = S.done[i] ? '<span class="gp-mark gp-swap">' + h(it.c[it.a]) + '</span>' : '<span class="gp-mark">' + h(p.blank) + '</span>';
     return h(p.before) + fill + h(p.after);
   }
 
-  function allDone() { for (var i = 0; i < S.list.length; i++) if (!S.done[i]) return false; return true; }
+  function allDone() { return S.active.indexes.every(function (index) { return S.done[index]; }); }
 
   function render() {
     if (!S) return;
     var el = overlay();
-    var before = root.GuidedFlow.snapshot(el, 'apply');
-    var body = '<p class="gp-ask">剛才學到的方法，換一個沒看過的句子也用得上嗎？</p>' + S.list.map(function (it, i) {
+    var kind = S.active.kind;
+    var before = root.GuidedFlow.snapshot(el, kind);
+    var intro = kind === 'applyWrite' ? '讀音比較做完了，接著可以練習看意思選字。'
+      : '剛才學到的方法，換一個沒看過的句子也用得上嗎？';
+    var body = '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
+      var it = S.list[i];
       var done = S.done[i];
       var big = it.t === 'char' ? ' gp-big' : '';
       var btns = S.order[i].map(function (k) {
@@ -113,37 +146,43 @@
         return '<button class="gp-choice' + big + (it.t === 'mean' || it.t === 'word' ? ' sm' : '') + cls + '" data-act="ap" data-i="' + i + '" data-k="' + k + '"' + (done ? ' disabled' : '') + '>' + lab + '</button>';
       }).join('');
       var info = done && it.y ? '<div class="gp-good">' + (it.w ? '簡編本「' + h(it.yw || it.w) + '」：' : '簡編本：') + h(it.y) + '</div>' : '';
-      return '<div class="gp-srow"><div class="gp-stext gp-sent">' + (i + 1) + '. ' + sentence(it, i) + '</div>' +
+      return '<div class="gp-srow"><div class="gp-stext gp-sent">' + (position + 1) + '. ' + sentence(it, i) + '</div>' +
         '<p class="gp-ask" style="margin:6px 0 8px;font-size:.9em">' + ASK[it.t](it) + '</p>' +
         '<div class="gp-choices' + (it.t === 'mean' ? ' col' : '') + '">' + btns + '</div>' +
         (S.hint[i] ? '<div class="gp-hint">' + S.hint[i] + '</div>' : '') + info + '</div>';
     }).join('');
     if (allDone()) {
-      var n = S.list.length, f = 0, shown = 0;
-      for (var i = 0; i < n; i++) {
+      var n = S.active.indexes.length, f = 0, shown = 0;
+      S.active.indexes.forEach(function (i) {
         if (S.first[i]) f++;
         if (S.tries[i] >= 3) shown++;
+      });
+      if (!S.recorded[kind] && root.ClassResults) {
+        S.recorded[kind] = root.ClassResults.add(S.uid, kind, f, n);
       }
-      if (!S.recorded && root.ClassResults) { root.ClassResults.add(S.uid, 'apply', f, n); S.recorded = true; }
       var nx = S.opts.next, mod = S.opts.mod;
-      body += '<div class="gp-sum"><div class="gp-frame-lbl">📋 換個句子的學習紀錄（給老師看）</div>' +
+      var label = kind === 'applyRead' ? '讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子';
+      body += '<div class="gp-sum"><div class="gp-frame-lbl">📋 ' + label + '的學習紀錄（給老師看）</div>' +
         '<div>新句子一次就答對：' + f + ' / ' + n + ' 句</div>' +
         '<div>自己修正後答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>' +
         '<p class="gp-note">' + (f === n ? '這一輪的新句子全部一次答對。' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
+        (kind === 'applyRead' && S.sets.extension ? '<button class="gp-back" data-act="extension">選做字形延伸 →</button> ' : '') +
         (nx && mod && root[mod] ? '<button class="gp-next glow" data-act="apnext">換一題再試試 →</button>' : '');
     }
     el.innerHTML =
       '<div class="gp-panel" data-kind="apply">' +
-        '<div class="gp-top"><div class="gp-title">✏️ 換個句子用用看</div>' +
+        '<div class="gp-top"><div class="gp-title">✏️ ' + (kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
           '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">讀音、詞語與解釋：教育部《國語辭典簡編本》</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
         '<div class="gp-foot"><span></span><button class="gp-back" data-act="close">回到講義</button></div>' +
       '</div>';
-    root.GuidedFlow.paint(el, 'apply', before);
+    root.GuidedFlow.paint(el, kind, before);
   }
 
   function secondHint(item) {
+    if (item.clue) return '再讀一次標出的「' + h(item.clue) + '」，想想它描述了什麼動作。';
+    if (item.t === 'compare') return '先比兩個字的注音符號，再比聲調。兩項都一樣才選讀音相同。';
     if (item.t === 'read') return '先讀整句，說出畫線語詞在這裡的意思，再對照聲調。';
     if (item.t === 'char') return '把候選字分別放進空格，想想哪個字組成的詞符合句意。';
     return '找關鍵字詞，把選項代入原句再讀一次。';
@@ -155,6 +194,10 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act');
     if (act === 'close') return close();
+    if (act === 'extension' && S.active.kind === 'applyRead' && S.sets.extension && allDone()) {
+      S.active = S.sets.extension;
+      return render();
+    }
     if (act === 'apnext') { var mod = S.opts.mod, nx = S.opts.next; close(); return root[mod].open(nx); }
     if (act === 'ap') {
       var i = Number(b.getAttribute('data-i')), k = Number(b.getAttribute('data-k')), it = S.list[i];
