@@ -129,14 +129,32 @@
 
   function allDone() { return S.active.indexes.every(function (index) { return S.done[index]; }); }
 
+  function peerRound() {
+    var peer = S.peer;
+    var word = peer.words[peer.index];
+    var first = peer.index === 0;
+    var reader = first ? '甲' : '乙';
+    var partner = first ? '乙' : '甲';
+    return '<div class="gp-srow"><p class="gp-ask">第 ' + (peer.index + 1) + ' 輪 · ' + reader + '念，' + partner + '核對</p>' +
+      '<div class="gp-stext gp-sent">' + h(word.w) + '</div>' +
+      (peer.revealed
+        ? '<div class="gp-good" role="status">「' + h(word.ch) + '」讀 <b class="gp-bopo">' + h(word.read) + '</b>。' +
+          '請' + partner + '核對剛才聽到的讀音和聲調。有差別時，請' + reader + '再念一遍。</div>' +
+          '<button type="button" class="gp-next" data-act="pair-next">' + (first ? '核對完畢，交換角色' : '核對完畢') + '</button>'
+        : '<p class="gp-note">請' + reader + '先念出整個語詞。等' + reader + '念完，再由' + partner + '顯示注音。</p>' +
+          '<button type="button" class="gp-next" data-act="pair-reveal">念完了，顯示注音</button>') +
+      '</div>';
+  }
+
   function render() {
     if (!S) return;
     var el = overlay();
     var kind = S.active.kind;
-    var before = root.GuidedFlow.snapshot(el, kind);
+    var step = S.peer ? 'peer' : kind;
+    var before = root.GuidedFlow.snapshot(el, step);
     var intro = kind === 'applyWrite' ? '讀音比較做完了，接著可以練習看意思選字。'
       : '剛才學到的方法，換一個沒看過的句子也用得上嗎？';
-    var body = '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
+    var body = S.peer ? peerRound() : '<p class="gp-ask">' + intro + '</p>' + S.active.indexes.map(function (i, position) {
       var it = S.list[i];
       var done = S.done[i];
       var big = it.t === 'char' ? ' gp-big' : '';
@@ -151,7 +169,7 @@
         '<div class="gp-choices' + (it.t === 'mean' ? ' col' : '') + '">' + btns + '</div>' +
         (S.hint[i] ? '<div class="gp-hint">' + S.hint[i] + '</div>' : '') + info + '</div>';
     }).join('');
-    if (allDone()) {
+    if (!S.peer && allDone()) {
       var n = S.active.indexes.length, f = 0, shown = 0;
       S.active.indexes.forEach(function (i) {
         if (S.first[i]) f++;
@@ -166,18 +184,23 @@
         '<div>新句子一次就答對：' + f + ' / ' + n + ' 句</div>' +
         '<div>自己修正後答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>' +
         '<p class="gp-note">' + (f === n ? '這一輪的新句子全部一次答對。' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
+        (S.peerDone ? '<p class="gp-note" data-peer-done tabindex="-1">已完成兩輪同伴核對</p>' : '') +
+        (kind === 'applyRead' && S.uid === '3' && !S.peerDone
+          ? '<button type="button" class="gp-back" data-act="pair-start">兩人輪流念 →</button> ' : '') +
         (kind === 'applyRead' && S.sets.extension ? '<button class="gp-back" data-act="extension">選做字形延伸 →</button> ' : '') +
         (nx && mod && root[mod] ? '<button class="gp-next glow" data-act="apnext">換一題再試試 →</button>' : '');
     }
     el.innerHTML =
       '<div class="gp-panel" data-kind="apply">' +
-        '<div class="gp-top"><div class="gp-title">✏️ ' + (kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
+        '<div class="gp-top"><div class="gp-title">✏️ ' + (S.peer ? '一人先念，一人核對' : kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
           '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">讀音、詞語與解釋：教育部《國語辭典簡編本》</span></div>' +
         '<div class="gp-body">' + body + '</div>' +
-        '<div class="gp-foot"><span></span><button class="gp-back" data-act="close">回到講義</button></div>' +
+        '<div class="gp-foot"><span></span>' + (S.peer
+          ? '<button type="button" class="gp-back" data-act="pair-back">回到練習結果</button>'
+          : '<button class="gp-back" data-act="close">回到講義</button>') + '</div>' +
       '</div>';
-    root.GuidedFlow.paint(el, kind, before);
+    root.GuidedFlow.paint(el, step, before);
   }
 
   function secondHint(item) {
@@ -194,6 +217,36 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act');
     if (act === 'close') return close();
+    if (act === 'pair-start' && S.uid === '3' && S.active.kind === 'applyRead' && allDone()) {
+      S.peer = { words: S.list[S.active.indexes[0]].pair, index: 0, revealed: false };
+      render();
+      return overlay().querySelector('[data-act="pair-reveal"]').focus();
+    }
+    if (S.peer) {
+      if (act === 'pair-reveal' && !S.peer.revealed) {
+        S.peer.revealed = true;
+        render();
+        return overlay().querySelector('[data-act="pair-next"]').focus();
+      }
+      if (act === 'pair-next' && S.peer.revealed) {
+        S.peer.index++;
+        if (S.peer.index < S.peer.words.length) {
+          S.peer.revealed = false;
+          render();
+          return overlay().querySelector('[data-act="pair-reveal"]').focus();
+        }
+        S.peerDone = true;
+        S.peer = null;
+        render();
+        return overlay().querySelector('[data-peer-done]').focus();
+      }
+      if (act === 'pair-back') {
+        S.peer = null;
+        render();
+        return overlay().querySelector('[data-act="pair-start"]').focus();
+      }
+      return;
+    }
     if (act === 'extension' && S.active.kind === 'applyRead' && S.sets.extension && allDone()) {
       S.active = S.sets.extension;
       return render();
