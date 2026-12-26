@@ -210,7 +210,7 @@ var ZhuPrint = (function () {
     options = options || {};
     var basket = options.basket || (window.ZhuCore ? ZhuCore.getBasket() : []);
     if (!basket.length) {
-      alert('詞籃是空的，先在字主板或備課台加幾個詞。');
+      alert('還沒有選語詞，先點幾個語詞再列印。');
       return;
     }
     var overlay = document.getElementById('printPreview');

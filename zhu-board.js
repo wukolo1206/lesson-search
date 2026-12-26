@@ -1,4 +1,4 @@
-// zhu-board.js — 字主板 UI ＋ boardState ＋ 詞籃
+// zhu-board.js — 首頁與各畫面切換 ＋ 查一個字 ＋ 選好的語詞
 (function () {
   'use strict';
 
@@ -48,31 +48,76 @@
     });
   }
 
-  function switchMode(mode) {
-    document.querySelectorAll('#modeTabs .tab').forEach(function (btn) {
-      var active = btn.getAttribute('data-mode') === mode;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-    $('view-prep').classList.toggle('hidden', mode !== 'prep');
-    $('view-board').classList.toggle('hidden', mode !== 'board');
-    $('view-practice').classList.toggle('hidden', mode !== 'practice');
-    $('view-projector').classList.toggle('hidden', mode !== 'projector');
-    // 投影時模式列固定在畫面最上方（手機頁首較高，sticky 會卡在投影畫面中間）
-    document.body.classList.toggle('proj-mode', mode === 'projector');
-    // 詞籃屬於字主板，跟產練習卷無關；留著會跟釘在底部的動作列疊在一起
-    var basket = $('basket');
-    if (basket) basket.classList.toggle('hidden', mode === 'practice' || !ZhuCore.getBasket().length);
-    if (mode === 'prep') renderPrep();
-    if (mode === 'practice' && window.ZhuPractice) {
-      window.ZhuPractice.render($('view-practice'));
-    }
-    if (mode === 'projector' && window.ZhuProjector) {
+  /* 畫面：home 首頁／lead 帶全班練／sheet 印練習紙／board 查一個字／prep 挑字／practice 整張練習卷／projector 上課畫面 */
+  var VIEWS = {
+    home: { title: '字主板' },
+    lead: { title: '帶全班練', back: 'home', label: '← 首頁' },
+    sheet: { title: '印練習紙', back: 'home', label: '← 首頁' },
+    board: { title: '查一個字', back: 'home', label: '← 首頁' },
+    prep: { title: '從考過的字裡挑', back: 'board', label: '← 查一個字' },
+    practice: { title: '照課本範圍出練習卷', back: 'sheet', label: '← 印練習紙' },
+    projector: { title: '帶全班練' },
+  };
+  var currentMode = 'home';
+  var leadFrom = 'lead';       // 上課畫面按「回去」要回哪裡
+
+  function switchMode(mode, fromHistory) {
+    if (mode === 'projector' && !boardState.char) mode = 'lead';
+    if (mode === 'projector' && currentMode !== 'projector') leadFrom = currentMode === 'board' ? 'board' : 'lead';
+    var changed = mode !== currentMode;
+    currentMode = mode;
+    // 平板的「上一頁」要能回到前一個畫面，不是整個離開
+    if (!fromHistory && changed) try { window.history.pushState({ zhu: mode }, ''); } catch (e) {}
+
+    Object.keys(VIEWS).forEach(function (name) { $('view-' + name).classList.toggle('hidden', name !== mode); });
+    document.body.setAttribute('data-view', mode);
+    $('viewTitle').textContent = VIEWS[mode].title;
+    $('btnBack').classList.toggle('hidden', !VIEWS[mode].back);
+    $('btnBack').textContent = VIEWS[mode].label || '';
+    if (window.ZhuProjector) window.ZhuProjector.exit();
+    if (changed && !fromHistory) window.scrollTo(0, 0);
+    renderView();
+    renderBasket();
+  }
+
+  function renderView() {
+    if (currentMode === 'practice' && window.ZhuPractice) { window.ZhuPractice.render($('view-practice')); return; }
+    if (!index) return;        // 題庫還在載入，載好會再畫一次
+    if (currentMode === 'lead') renderLead();
+    if (currentMode === 'sheet') renderSheetPick();
+    if (currentMode === 'prep') renderPrep();
+    if (currentMode === 'board') render();
+    if (currentMode === 'projector') {
       window.ZhuProjector.enter($('view-projector'), boardState, index, ZhuCore.getStore(), function () {
-        alert('筆跡空間已滿，請先清除全部資料。');
+        alert('筆跡空間已滿，請先回首頁清除筆跡。');
+      }, {
+        backLabel: leadFrom === 'board' ? '← 回去看字' : '← 題目清單',
+        onBack: function () { switchMode(leadFrom); },
+        onDone: function () {
+          if (!ZhuCore.setQuestionTaught(boardState.contextQuestionId, true)) alert('已教過的紀錄沒有存進去，請確認瀏覽器儲存空間。');
+          switchMode('lead');
+        },
       });
     }
-    if (mode !== 'projector' && window.ZhuProjector) window.ZhuProjector.exit();
+  }
+
+  function renderLead() {
+    var taught = ZhuCore.taughtQuestionIds();
+    ZhuPick.render($('leadList'), {
+      mode: 'lead',
+      isTaught: function (id) { return taught.indexOf(id) >= 0; },
+      onStart: function (entry) { startLead(entry.chars[0], entry.id); },
+    });
+  }
+
+  function renderSheetPick() {
+    ZhuPick.render($('sheetList'), { mode: 'sheet', isTaught: function () { return false; }, onBasket: renderBasket });
+  }
+
+  function startLead(char, questionId) {
+    boardState.char = char;
+    boardState.contextQuestionId = questionId ? String(questionId) : null;
+    switchMode('projector');
   }
 
   function enterBoardFromPrep(char, questionId) {
@@ -94,29 +139,42 @@
     );
   }
 
-  document.querySelectorAll('#modeTabs .tab').forEach(function (btn) {
+  document.querySelectorAll('[data-mode]').forEach(function (btn) {
     btn.onclick = function () {
       var mode = btn.getAttribute('data-mode');
-      if (mode === 'board' && $('view-board').classList.contains('hidden') && ZhuCore.getSelectedChars().length) {
-        enterSelectedBoard(true);
-      }
+      if (mode === 'board') openLookup();
       else switchMode(mode);
     };
   });
+  $('btnBack').onclick = function () { switchMode(VIEWS[currentMode].back); };
+  window.addEventListener('popstate', function (e) {
+    var mode = e.state && e.state.zhu;
+    if (VIEWS[mode]) switchMode(mode, true);
+  });
+
+  /* 從首頁按「查一個字」：從空的開始，游標直接放在輸入格 */
+  function openLookup() {
+    boardState.char = null;
+    boardState.contextQuestionId = null;
+    $('kw').value = '';
+    if ($('noCharsNote')) $('noCharsNote').remove();
+    showTab('words');
+    switchMode('board');
+    $('kw').focus();
+  }
 
   // ── 載入 ────────────────────────────────────────────────
   function boot() {
     $('status').textContent = '載入題庫中…';
     $('status').classList.remove('hidden');
-    $('app').classList.add('hidden');
-    $('boardEmpty').classList.add('hidden');
 
     ZhuCore.boot(function () {
       index = ZhuCore.getIndex();
       radicals = ZhuCore.getRadicals();
       $('status').classList.add('hidden');
-      renderBasket();
-      if (!openFromUrl()) render();
+      if (!openFromUrl()) switchMode(currentMode, true);
+      // 辭典詞條晚一點到：讀音分欄改用辭典的，不重畫手寫區（學生可能已經在寫）
+      ZhuCore.loadDict(function (ok) { if (ok && boardState.char) { renderCompare(); renderSupWords(); } });
     }, function (err) {
       $('status').innerHTML = '';
       var msg = document.createElement('p');
@@ -135,23 +193,47 @@
     var params;
     try { params = new URLSearchParams(window.location.search); } catch (e) { return false; }
     var qid = params.get('q'), ch = params.get('char');
-    if (qid && window.ZhuPrep && window.ZhuPrep.charsOfQuestion) {
-      var chars = window.ZhuPrep.charsOfQuestion(index, qid);
+    if (qid) {
+      var chars = ZhuCore.charsOfQuestion(qid);
       if (chars.length) {
-        chars.forEach(function (c) { ZhuCore.addSelectedChar(c, qid); });
+        // 只排這一題的字；以前是一直往後加，越用越長
+        ZhuCore.setSelectedChars(chars.map(function (c) { return { char: c, contextQuestionId: qid }; }));
+        switchMode('board', true);
         showChar(chars[0], qid);
+        showTab(ZhuCore.getLesson().kind === 'sound' ? 'words' : 'write');   // 講義按「寫寫看」進來，直接到寫字
         return true;
       }
+      switchMode('board', true);
+      showNoChars(qid);
+      return true;
     }
-    if (ch && /^[\u3400-\u9fff]$/.test(ch)) { showChar(ch, null); return true; }
+    if (ch && /^[\u3400-\u9fff]$/.test(ch)) { switchMode('board', true); showChar(ch, null); return true; }
+    var view = params.get('view');
+    if (VIEWS[view] && view !== 'projector') { switchMode(view, true); return true; }
     return false;
+  }
+
+  /* 成語、詞義這類題目沒有單一的考點字：說清楚，並帶回講義 */
+  function showNoChars(qid) {
+    var note = document.createElement('div');
+    note.id = 'noCharsNote';
+    var p = document.createElement('p');
+    p.textContent = '這一題考的不是單一個字的寫法或讀音，不適合在這裡練。';
+    var link = document.createElement('a');
+    link.className = 'btn btn-primary';
+    link.href = 'class.html?guided=' + encodeURIComponent(qid);
+    link.textContent = '到講義用「一起動腦」練這一題';
+    note.appendChild(p);
+    note.appendChild(link);
+    $('boardEmpty').insertBefore(note, $('boardEmpty').firstChild);
   }
 
   // 講義在另一個分頁改了「已教過」→ 這裡馬上更新
   window.addEventListener('storage', function (e) {
     if (e.key !== 'taught_questions_v1' || !index) return;
     renderTaughtButton();
-    if (!$('view-prep').classList.contains('hidden')) renderPrep();
+    if (currentMode === 'prep') renderPrep();
+    if (currentMode === 'lead') renderLead();
   });
 
   // ── 字主板渲染 ──────────────────────────────────────────
@@ -170,15 +252,17 @@
     if (!nav) return;
     var selected = ZhuCore.getSelectedChars();
     nav.innerHTML = '';
-    nav.classList.toggle('hidden', selected.length === 0);
-    if (!selected.length) return;
+    // 查的是別的字就不顯示，免得和挑好的那幾個字混在一起
+    var inQueue = selected.some(function (entry) { return entry.char === boardState.char; });
+    nav.classList.toggle('hidden', !inQueue);
+    if (!inQueue) return;
 
     var active = Math.min(ZhuCore.getActiveSelectedIndex(), selected.length - 1);
     if (active !== ZhuCore.getActiveSelectedIndex()) ZhuCore.setActiveSelectedIndex(active);
 
     var heading = document.createElement('div');
     heading.className = 'queue-heading';
-    heading.innerHTML = '<strong>逐字備課</strong><span>' + (active + 1) + '／' + selected.length + '</span>';
+    heading.innerHTML = '<strong>挑好的字</strong><span>' + (active + 1) + '／' + selected.length + '</span>';
     nav.appendChild(heading);
 
     var chars = document.createElement('div');
@@ -237,21 +321,21 @@
     nav.appendChild(controls);
   }
 
-  /* 詞籃空的時候，告訴老師下一步，並提供一鍵加入 */
+  /* 還沒選語詞的時候，告訴老師下一步，並提供一鍵加入 */
   function renderWriteHint() {
     var box = $('writeBoard');
     if (ZhuCore.getBasket().length || !boardState.char || !index) return;
     var words = ZhuData.optionWords(index, boardState);
-    var label = '＋ 把這一題的選項詞都加入（' + words.length + ' 個）';
+    var label = '＋ 寫這一題的語詞（' + words.length + ' 個）';
     if (!words.length) {
       var pub = typeof ZhuPublisherWords !== 'undefined' ? ZhuPublisherWords.wordsOf(boardState.char) : [];
       words = ZhuData.mergeSupplementWords(index, boardState, pub).slice(0, 4);
-      label = '＋ 先加入前 ' + words.length + ' 個補充詞';
+      label = '＋ 先寫這 ' + words.length + ' 個語詞';
     }
     box.innerHTML = '';
     box.className = 'write-empty';
     var p = document.createElement('p');
-    p.textContent = '詞籃是空的。點上面語詞旁的「＋」加入詞籃，就能在這裡一格一格寫。';
+    p.textContent = '先選要寫的語詞，再到這裡寫：先看字描，再遮住字自己寫，最後對答案。';
     box.appendChild(p);
     if (!words.length) return;
     var btn = document.createElement('button');
@@ -262,7 +346,7 @@
     btn.onclick = function () {
       for (var i = 0; i < words.length; i++) {
         if (!ZhuCore.isInBasket(words[i].word, words[i].char) && !ZhuCore.addToBasket(words[i])) {
-          alert('儲存空間已滿，詞籃沒存進去。請按「清除全部資料」後再試。');
+          alert('儲存空間已滿，語詞沒存進去。請回首頁按「清除選好的語詞和筆跡」後再試。');
           break;
         }
       }
@@ -278,15 +362,34 @@
     $('boardEmpty').classList.toggle('hidden', hasChar);
     if (!hasChar) return;
     renderQueueNav();
-    ZhuWrite.renderWriteBoard($('writeBoard'), ZhuCore.getBasket(), ZhuCore.getStore(), function () {
-      alert('筆跡空間已滿，請先清除全部資料。');
+    var basketWithReading = ZhuCore.getBasket().map(function (w) {
+      return Object.assign({}, w, { read: readingInWord(w, w.char) });
+    });
+    ZhuWrite.renderWriteBoard($('writeBoard'), basketWithReading, ZhuCore.getStore(), function () {
+      alert('筆跡空間已滿，請先回首頁清除筆跡。');
     });
     renderWriteHint();
     renderTaughtButton();
     renderBigChar();
+    renderCompare();
     renderQuestions();
     renderOptionWords();
     renderSupWords();
+    renderTabs();
+  }
+
+  /* 語詞／考過的題／寫寫看：一次只看一塊，不用往下捲 */
+  var tab = 'words';
+  function showTab(name) { tab = name; renderTabs(); }
+  function renderTabs() {
+    var counts = { words: 0, questions: index && boardState.char ? index.questionsOf(boardState.char).length : 0, write: ZhuCore.getBasket().length };
+    document.querySelectorAll('#charTabs [data-tab]').forEach(function (b) {
+      var name = b.getAttribute('data-tab'), on = name === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.querySelector('span').textContent = counts[name] ? '（' + counts[name] + '）' : '';
+      $('tab-' + name).classList.toggle('hidden', !on);
+    });
   }
 
   function renderTaughtButton() {
@@ -315,6 +418,8 @@
 
   function renderBigChar() {
     $('bigChar').textContent = boardState.char;
+    var lesson = ZhuCore.getLesson();
+    $('soundNote').classList.toggle('hidden', !lesson || lesson.kind !== 'sound');   // 看這題考什麼，不是看字有幾個音
 
     var bits = [];
     var rad = radicals.radicalOf(boardState.char);
@@ -333,7 +438,7 @@
     if (asWrong) {
       var b = document.createElement('span');
       b.className = 'badge-wrong';
-      b.textContent = '✗ 常見錯字，正確是「' + asWrong + '」';
+      b.textContent = '寫「' + asWrong.word + '」時，常把「' + asWrong.correct + '」寫成「' + boardState.char + '」';
       $('charMeta').appendChild(document.createElement('br'));
       $('charMeta').appendChild(b);
     }
@@ -354,9 +459,11 @@
     return r;
   }
 
-  /* 語詞裡這個字讀什麼：題庫破音字細目的注音優先，其次共用詞庫逐字注音 */
+  /* 語詞裡這個字讀什麼：題庫破音字細目的注音優先，其次簡編本詞條，最後才是共用詞庫（有少數錯音） */
   function readingInWord(entry, char) {
     if (entry.bopomofo && !/\s/.test(entry.bopomofo.trim())) return normReading(entry.bopomofo);
+    var entries = ZhuCore.dictWord(entry.word);
+    if (entries.length) return ZhuLesson.readingIn(entry.word, char, { dict: ZhuCore.dictWord });
     if (typeof ZhuBopo === 'undefined' || !ZhuBopo.lookup) return '';
     var syl = ZhuBopo.lookup(entry.word);
     var at = entry.word.indexOf(char);
@@ -368,13 +475,13 @@
     return w.length ? w[0].bopomofo : '';
   }
 
-  // 這個字是否曾以「錯字」身分出現？是的話回它對應的正字。
+  // 這個字是否曾被誤寫進別的語詞？（字本身沒有錯，只是用錯地方）
   // 正字直接讀索引帶過來的 correctChar —— 不要試圖從語詞回推，推不出來。
   function wrongCharInfo(char) {
     var hit = index.wordsOf(char).find(function (w) {
       return w.source === 'mistake' && w.wrongChar === char && w.correctChar;
     });
-    return hit ? hit.correctChar : null;
+    return hit ? { correct: hit.correctChar, word: hit.word } : null;
   }
 
   function renderQuestions() {
@@ -396,12 +503,29 @@
       var link = document.createElement('a');
       link.className = 'qlink';
       link.href = 'class.html?guided=' + encodeURIComponent(q['題目ID']);
-      link.textContent = '↗ 到講義這一題（一起動腦）';
+      link.textContent = '到講義看這一題';
       link.title = '回到課堂講義的這一題；有一起動腦的題目會直接打開';
       link.onclick = function (e) { e.stopPropagation(); };
+      var lead = document.createElement('button');
+      lead.type = 'button';
+      lead.className = 'btn btn-primary qlead';
+      lead.textContent = '▶ 帶全班練這一題';
+      lead.onclick = function (e) { e.stopPropagation(); startLead(boardState.char, q['題目ID']); };
       d.appendChild(meta);
       d.appendChild(body);
+      d.appendChild(lead);
       d.appendChild(link);
+      if (q['教學策略']) {
+        // 教學步驟是寫給老師的，只放這裡，不投影給學生
+        var tips = document.createElement('details');
+        tips.className = 'qtips';
+        tips.onclick = function (e) { e.stopPropagation(); };
+        var summary = document.createElement('summary');
+        summary.textContent = '教學提示（老師看）';
+        tips.appendChild(summary);
+        tips.appendChild(document.createTextNode(q['教學策略']));
+        d.appendChild(tips);
+      }
       d.onclick = function () {
         // 再點一次同一題＝取消教學情境
         var same = String(q['題目ID']) === String(boardState.contextQuestionId);
@@ -424,12 +548,12 @@
     var publisherWords = typeof ZhuPublisherWords !== 'undefined' ? ZhuPublisherWords.wordsOf(boardState.char) : [];
     var all = ZhuData.mergeSupplementWords(index, boardState, publisherWords);
     var limit = ZhuData.SUPPLEMENT_VISIBLE;
-    var shown = supExpanded ? all : all.slice(0, limit);
+    var readings = charReadings(boardState.char).map(normReading);
+    var shown = supExpanded ? all : readings.length > 1 ? firstOfEachReading(all, readings) : all.slice(0, limit);
 
     var box = $('supWords');
     box.innerHTML = '';
     if (!shown.length) box.textContent = '（沒有補充詞）';
-    var readings = charReadings(boardState.char).map(normReading);
     if (readings.length > 1 && shown.length) {
       // 多音字：同一個讀音的語詞排在一起，方便比較「意思不同，讀音就不同」
       var groups = {}, other = [];
@@ -455,7 +579,7 @@
     }
 
     var btn = $('btnMore');
-    var rest = all.length - limit;
+    var rest = all.length - shown.length;
     if (rest > 0 && !supExpanded) {
       btn.textContent = '還有 ' + rest + ' 個 ▾';
       btn.classList.remove('hidden');
@@ -463,6 +587,53 @@
     } else {
       btn.classList.add('hidden');
     }
+  }
+
+  /* 多音字收合時，每個讀音各留 3 個，才比得出差別 */
+  function firstOfEachReading(all, readings) {
+    var count = {};
+    return all.filter(function (w) {
+      var r = readingInWord(w, boardState.char);
+      if (readings.indexOf(r) < 0) return false;
+      count[r] = (count[r] || 0) + 1;
+      return count[r] <= 3;
+    });
+  }
+
+  /* 容易混淆的字並排：考題考的就是分辨，不能一次只看一個字 */
+  function renderCompare() {
+    var panel = $('comparePanel'), box = $('compareGroups');
+    if (!panel) return;
+    var lesson = ZhuCore.getLesson();
+    var seen = {};
+    var groups = lesson ? lesson.groups.filter(function (g) {
+      var key = g.cands.slice().sort().join('');   // 同一組字考過好幾題，只排一次
+      if (g.kind !== 'shape' || seen[key]) return false;
+      return (seen[key] = true);
+    }) : [];
+    panel.classList.toggle('hidden', !groups.length);
+    box.innerHTML = '';
+    groups.forEach(function (g) {
+      var row = document.createElement('div');
+      row.className = 'compare-group';
+      g.cands.forEach(function (c) {
+        var it = g.items.find(function (x) { return x.char === c; });
+        var card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'compare-card' + (c === boardState.char ? ' active' : '');
+        card.title = '看「' + c + '」的語詞';
+        [['strong', '', c], ['span', 'compare-word', it ? it.word + (it.read ? '　' + it.read : '') : ''], ['small', '', it ? it.why : (g.wrongChar === c ? '常被誤寫成這個字' : '')]].forEach(function (x) {
+          if (!x[2]) return;
+          var node = document.createElement(x[0]);
+          node.className = x[1];
+          node.textContent = x[2];
+          card.appendChild(node);
+        });
+        card.onclick = function () { showChar(c, boardState.contextQuestionId); };
+        row.appendChild(card);
+      });
+      box.appendChild(row);
+    });
   }
 
   function sourceLabel(sources) {
@@ -505,8 +676,8 @@
     action.type = 'button';
     action.className = 'chip-action';
     action.textContent = inBasket ? '✓' : '＋';
-    action.setAttribute('aria-label', (inBasket ? '從詞籃移除：' : '加入詞籃：') + entry.word);
-    action.title = inBasket ? '從詞籃移除' : '加入詞籃';
+    action.setAttribute('aria-label', (inBasket ? '不要這個語詞：' : '選這個語詞：') + entry.word);
+    action.title = inBasket ? '不要這個語詞' : '選這個語詞';
     c.appendChild(main);
     c.appendChild(action);
     var sourceText = sourceLabel(entry.publisherSources);
@@ -521,11 +692,11 @@
     }).join('、');
     c.title = [entry.gloss, sourceTitle].filter(Boolean).join('\n');
     c.setAttribute('aria-label', entry.word + (sourceText ? '，來源：' + sourceText : ''));
-    // 選取（加/移出詞籃）改由 ＋/✓ 小按鈕負責；chip 本體＝開解釋卡（spec A19 決議）
+    // 選取改由 ＋/✓ 小按鈕負責；chip 本體＝開解釋卡（spec A19 決議）
     action.onclick = function (ev) {
       ev.stopPropagation();
       if (inBasket) { ZhuCore.removeFromBasket(entry.word, entry.char); }
-      else if (!ZhuCore.addToBasket(entry)) { alert('儲存空間已滿，詞籃沒存進去。請按「清除全部資料」後再試。'); }
+      else if (!ZhuCore.addToBasket(entry)) { alert('儲存空間已滿，語詞沒存進去。請回首頁按「清除選好的語詞和筆跡」後再試。'); }
       render();
       renderBasket();
     };
@@ -535,10 +706,12 @@
     return c;
   }
 
-  // ── 詞籃 ────────────────────────────────────────────────
+  // ── 選好的語詞 ────────────────────────────────────────────────
   function renderBasket() {
     var basket = ZhuCore.getBasket();
-    $('basket').classList.toggle('hidden', !basket.length || !$('view-practice').classList.contains('hidden'));
+    var show = basket.length > 0 && (currentMode === 'board' || currentMode === 'sheet');
+    $('basket').classList.toggle('hidden', !show);
+    document.body.classList.toggle('has-basket', show);   // 查字圓鈕往上讓，不擋「預覽列印」
     $('basketCount').textContent = basket.length;
     var box = $('basketItems');
     box.innerHTML = '';
@@ -548,7 +721,7 @@
       s.textContent = item.word + ' ×';
       s.onclick = function () {
         ZhuCore.removeFromBasket(item.word, item.char);
-        render();
+        renderView();
         renderBasket();
       };
       box.appendChild(s);
@@ -557,16 +730,17 @@
   }
 
   // ── 事件 ────────────────────────────────────────────────
-  $('btnChoosePrep').onclick = function () { switchMode('prep'); };
+  $('btnLead').onclick = function () { switchMode('projector'); };
+  document.querySelectorAll('#charTabs [data-tab]').forEach(function (b) { b.onclick = function () { showTab(b.getAttribute('data-tab')); }; });
   $('btnSearch').onclick = function () {
     var c = $('kw').value.trim();
-    if (c) {
-      switchMode('board');
-      showChar(c, null);
-    }   // 從搜尋進入 → 沒有教學情境
+    if (!index || !/^[\u3400-\u9fff]$/.test(c)) { $('kw').focus(); return; }
+    showTab('words');
+    showChar(c, null);   // 從搜尋進入 → 沒有題目情境
+    $('kw').blur();
   };
   $('kw').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') $('btnSearch').click();
+    if (e.key === 'Enter' && !e.isComposing) $('btnSearch').click();
   });
   $('grade').value = boardState.grade;
   $('grade').onchange = function () {
@@ -586,10 +760,15 @@
     }
   };
   $('btnClear').onclick = function () {
-    if (!confirm('詞籃、筆跡、偏好與語詞應用結果都會清掉；已教紀錄會保留。確定嗎？')) return;
+    if (!confirm('選好的語詞、挑好的字、寫過的筆跡和語詞應用的內容都會清掉；已教過的紀錄會保留。確定嗎？')) return;
     ZhuCore.clearAll();
     renderBasket();
-    render();
+  };
+  $('btnBasketClear').onclick = function () {
+    if (!confirm('要把選好的語詞全部拿掉嗎？（寫過的筆跡會留著）')) return;
+    ZhuCore.clearBasket();
+    renderView();
+    renderBasket();
   };
   $('btnWordApplication').onclick = function () {
     if (!ZhuCore.getBasket().length) return;
@@ -600,5 +779,7 @@
     else ZhuWrite.printSheet(ZhuCore.getBasket());
   };
 
+  try { window.history.replaceState({ zhu: 'home' }, ''); } catch (e) {}
+  switchMode('home', true);
   boot();
 })();

@@ -39,6 +39,20 @@ var ZhuWrite = (function () {
     return store.set('ink', all);
   }
 
+  function clearInkCell(store, word, char, cellIndex) {
+    var all = store.get('ink', {});
+    delete all[inkKeyFor(word, char, cellIndex)];
+    return store.set('ink', all);
+  }
+
+  /* 遮住字時的提示：把要寫的字換成□，附上讀音 */
+  function recallCue(item) {
+    var word = item.word || '', char = item.char || '';
+    if (word.indexOf(char) < 0 || !char) return '想一想，把這個詞寫出來';
+    if (word === char) return '□' + (item.read ? '（讀 ' + item.read + '）' : '');
+    return word.split(char).join('□') + (item.read ? '（□ 讀 ' + item.read + '）' : '');
+  }
+
   // ── 以下是 DOM，Node 測試不會走到 ──────────────────────
   function renderRow(item) {
     var row = document.createElement('div');
@@ -68,7 +82,7 @@ var ZhuWrite = (function () {
   var MODAL_WORD_PX = 320;
   var wholeWordMode = false;
 
-  function openWriteModal(item, cellIndex, cell, previewCanvas, store, onQuotaFull) {
+  function openWriteModal(item, cellIndex, cell, previewCanvas, store, onQuotaFull, heading) {
     var backdrop = document.createElement('div');
     backdrop.className = 'write-modal-backdrop';
 
@@ -78,7 +92,7 @@ var ZhuWrite = (function () {
 
     var title = document.createElement('div');
     title.className = 'write-modal-title';
-    title.textContent = item.word + '（第 ' + (cellIndex + 1) + ' 格）';
+    title.textContent = heading || item.word + '（第 ' + (cellIndex + 1) + ' 格）';
     card.appendChild(title);
 
     var wrap = document.createElement('div');
@@ -173,7 +187,7 @@ var ZhuWrite = (function () {
     document.body.appendChild(backdrop);
   }
 
-  function openWriteModalForWord(item, cells, previewCanvases, store, onQuotaFull) {
+  function openWriteModalForWord(item, cells, previewCanvases, store, onQuotaFull, heading) {
     var backdrop = document.createElement('div');
     backdrop.className = 'write-modal-backdrop';
 
@@ -183,7 +197,7 @@ var ZhuWrite = (function () {
 
     var title = document.createElement('div');
     title.className = 'write-modal-title';
-    title.textContent = item.word;
+    title.textContent = heading || item.word;
     card.appendChild(title);
 
     var cellsRow = document.createElement('div');
@@ -308,11 +322,28 @@ var ZhuWrite = (function () {
     label.textContent = item.word;
     heading.appendChild(label);
 
+    var headingButtons = document.createElement('div');
+    headingButtons.className = 'write-row-buttons';
+    var coverBtn = document.createElement('button');
+    coverBtn.className = 'btn btn-primary write-cover';
+    headingButtons.appendChild(coverBtn);
     var clearBtn = document.createElement('button');
     clearBtn.className = 'btn write-clear';
     clearBtn.textContent = '清除本列';
-    heading.appendChild(clearBtn);
+    headingButtons.appendChild(clearBtn);
+    heading.appendChild(headingButtons);
     row.appendChild(heading);
+
+    /* 看字描 → 遮住字自己寫 → 對答案。遮住時整列都不能出現答案，才知道學生記不記得 */
+    var stage = 'copy';
+    var cue = recallCue(item);
+    function setStage(next) {
+      stage = next;
+      row.classList.toggle('covered', stage === 'cover');
+      row.classList.toggle('checking', stage === 'check');
+      label.textContent = stage === 'cover' ? cue : item.word;
+      coverBtn.textContent = stage === 'copy' ? '🙈 遮住字，自己寫' : stage === 'cover' ? '👀 對答案' : '↺ 回到看字描';
+    }
 
     var cellsBox = document.createElement('div');
     cellsBox.className = 'wcells screen-cells';
@@ -326,7 +357,8 @@ var ZhuWrite = (function () {
 
       var guide = document.createElement('span');
       guide.className = 'wguide';
-      guide.textContent = cell.char;
+      // 空白格也放字，但只有「對答案」時才看得到
+      guide.textContent = cell.char || item.word.charAt(i % item.word.length);
       wrap.appendChild(guide);
 
       var canvas = document.createElement('canvas');
@@ -346,7 +378,10 @@ var ZhuWrite = (function () {
       }
 
       wrap.addEventListener('click', function () {
-        if (wholeWordMode && item.word.length > 1) {
+        // 遮住時只開單格，整詞視窗會把描紅字露出來
+        if (stage === 'cover') {
+          openWriteModal(item, i, cell, canvas, store, onQuotaFull, cue);
+        } else if (wholeWordMode && item.word.length > 1) {
           openWriteModalForWord(item, cells, canvases, store, onQuotaFull);
         } else {
           openWriteModal(item, i, cell, canvas, store, onQuotaFull);
@@ -354,6 +389,19 @@ var ZhuWrite = (function () {
       });
       return canvas;
     });
+
+    function clearFinal() {
+      cells.forEach(function (cell, i) {
+        if (cell.style !== 'blank') return;
+        clearInkCell(store, item.word, item.char, i);
+        canvases[i].getContext('2d').clearRect(0, 0, CELL_PX, CELL_PX);
+      });
+    }
+    coverBtn.onclick = function () {
+      if (stage === 'copy') { clearFinal(); setStage('cover'); }   // 上次寫的字要擦掉，不然就是看著舊答案寫
+      else setStage(stage === 'cover' ? 'check' : 'copy');
+    };
+    setStage('copy');
 
     clearBtn.onclick = function () {
       clearInkForWord(store, item.word, item.char);
@@ -365,54 +413,42 @@ var ZhuWrite = (function () {
     return row;
   }
 
-  function renderProjectorWriteRow(item, store, onQuotaFull) {
-    var row = document.createElement('div');
-    row.className = 'projwrite';
-
-    var cells = buildCells(item.word);
-    var canvases = cells.map(function (cell, i) {
-      var wrap = document.createElement('div');
-      wrap.className = 'projcell-wrap ' + cell.style;
-      if (i > 0 && i % item.word.length === 0) wrap.classList.add('projgap');
-
-      var guide = document.createElement('span');
-      guide.className = 'projcell-guide';
-      guide.textContent = cell.char || '';
-      wrap.appendChild(guide);
-
-      var canvas = document.createElement('canvas');
-      canvas.width = CELL_PX;
-      canvas.height = CELL_PX;
-      canvas.className = 'projcell-canvas';
-      wrap.appendChild(canvas);
-
-      var ctx = canvas.getContext('2d');
-      var saved = loadInk(store, item.word, item.char, i);
-      if (saved) {
-        var img = new Image();
-        img.onload = function () { ctx.drawImage(img, 0, 0); };
-        img.src = saved;
-      }
-
-      wrap.addEventListener('click', function () {
-        if (wholeWordMode && item.word.length > 1) {
-          openWriteModalForWord(item, cells, canvases, store, onQuotaFull);
-        } else {
-          openWriteModal(item, i, cell, canvas, store, onQuotaFull);
-        }
-      });
-      row.appendChild(wrap);
-      return canvas;
+  /* 投影：看讀音和語詞，自己把□寫出來，再對答案。只寫要練的那個字 */
+  function renderRecallCell(item, store, onQuotaFull) {
+    var at = Math.max(0, item.word.indexOf(item.char));
+    var cellIndex = item.word.length * 2 + at;      // 跟字主板的空白格共用筆跡
+    var wrap = document.createElement('div');
+    wrap.className = 'projcell-wrap blank';
+    var guide = document.createElement('span');
+    guide.className = 'projcell-guide';
+    wrap.appendChild(guide);
+    var canvas = document.createElement('canvas');
+    canvas.width = CELL_PX;
+    canvas.height = CELL_PX;
+    canvas.className = 'projcell-canvas';
+    canvas.setAttribute('aria-label', '點一下，上台寫這個字');
+    wrap.appendChild(canvas);
+    wrap.addEventListener('click', function () {
+      openWriteModal(item, cellIndex, { char: '', style: 'blank' }, canvas, store, onQuotaFull, recallCue(item));
     });
-
-    return row;
+    clearInkCell(store, item.word, item.char, cellIndex);
+    return {
+      el: wrap,
+      check: function () { guide.textContent = item.char; wrap.classList.add('checked'); },
+      again: function () {
+        guide.textContent = '';
+        wrap.classList.remove('checked');
+        clearInkCell(store, item.word, item.char, cellIndex);
+        canvas.getContext('2d').clearRect(0, 0, CELL_PX, CELL_PX);
+      },
+    };
   }
 
   function renderWriteBoard(container, basket, store, onQuotaFull) {
     container.innerHTML = '';
     if (!basket.length) {
       container.className = 'write-empty';
-      container.textContent = '詞籃是空的，先在字主板或備課台加幾個詞。';
+      container.textContent = '還沒有選語詞。';
       return;
     }
     container.className = '';
@@ -434,7 +470,7 @@ var ZhuWrite = (function () {
 
   function printSheet(basket) {
     if (!basket || !basket.length) {
-      alert('詞籃是空的，先點幾個語詞丟進來。');
+      alert('還沒有選語詞，先點幾個語詞再列印。');
       return;
     }
     var sheet = document.getElementById('printSheet');
@@ -460,7 +496,9 @@ var ZhuWrite = (function () {
     saveInk: saveInk,
     clearInkForWord: clearInkForWord,
     renderWriteBoard: renderWriteBoard,
-    renderProjectorWriteRow: renderProjectorWriteRow,
+    recallCue: recallCue,
+    clearInkCell: clearInkCell,
+    renderRecallCell: renderRecallCell,
     openWriteModal: openWriteModal,
     openWriteModalForWord: openWriteModalForWord,
   };

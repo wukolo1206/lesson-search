@@ -1,4 +1,4 @@
-// zhu-prep.js — 備課台：篩選＋題目→考點字
+// zhu-prep.js — 從考過的字裡挑：篩選＋題目→考點字
 var ZhuPrep = (function () {
   'use strict';
 
@@ -45,7 +45,7 @@ var ZhuPrep = (function () {
   var CATEGORIES = ['同音字辨析', '常見錯別字', '形近字辨析', '成語', '多音字', '詞義理解與應用', '部首辨識'];
   var currentFilters = { grade: '', year: '', category: '' };
   var expandedId = null;
-  var viewMode = 'questions';
+  var viewMode = 'chars';
   var PAGE_SIZE = 20;        // 按考題一次列 20 題（原本 240 題全列，整頁太長）
   var currentPage = 0;
 
@@ -65,12 +65,12 @@ var ZhuPrep = (function () {
 
     var heading = document.createElement('div');
     heading.className = 'prep-heading';
-    heading.innerHTML = '<strong>備課台</strong><span>先篩題目，再多選考點字，最後逐字進入字主板。</span>';
+    heading.innerHTML = '<span>點一個或幾個字，再按「看這些字」。</span>';
     container.appendChild(heading);
 
     var viewTabs = document.createElement('div');
     viewTabs.className = 'prep-view-tabs';
-    [['questions', '按考題'], ['chars', '類別字庫']].forEach(function (item) {
+    [['chars', '看字'], ['questions', '看考題']].forEach(function (item) {
       var tab = document.createElement('button');
       tab.className = 'btn' + (viewMode === item[0] ? ' btn-primary' : '');
       tab.textContent = item[1];
@@ -168,7 +168,8 @@ var ZhuPrep = (function () {
         row.appendChild(body);
 
         if (expandedId === id) {
-          var chars = charsOfQuestion(ZhuCore.getIndex(), id);
+          var chars = ZhuCore.charsOfQuestion(id);
+          if (!chars.length) chars = charsOfQuestion(ZhuCore.getIndex(), id);
           var charBox = document.createElement('div');
           charBox.className = 'prep-chars';
           chars.forEach(function (char) {
@@ -211,7 +212,7 @@ var ZhuPrep = (function () {
     selectedPanel.className = 'panel prep-selection';
     var selectedHeading = document.createElement('div');
     selectedHeading.className = 'prep-selection-heading';
-    selectedHeading.innerHTML = '<strong>已選考點字</strong><span>' + getSelected().length + ' 字，依序逐字備課</span>';
+    selectedHeading.innerHTML = '<strong>選好的字</strong><span>' + getSelected().length + ' 字</span>';
     selectedPanel.appendChild(selectedHeading);
 
     var selectedBox = document.createElement('div');
@@ -229,7 +230,7 @@ var ZhuPrep = (function () {
     if (!getSelected().length) {
       var selectedEmpty = document.createElement('span');
       selectedEmpty.className = 'prep-selection-empty';
-      selectedEmpty.textContent = '尚未選字，請從上方題目或類別字庫點選。';
+      selectedEmpty.textContent = '還沒有選字。';
       selectedBox.appendChild(selectedEmpty);
     }
     selectedPanel.appendChild(selectedBox);
@@ -248,7 +249,7 @@ var ZhuPrep = (function () {
       if (opts.onResetTaught) opts.onResetTaught();
     };
     taughtProgress.appendChild(resetTaughtButton);
-    selectedPanel.appendChild(taughtProgress);
+    container.appendChild(taughtProgress);
 
     var selectedActions = document.createElement('div');
     selectedActions.className = 'prep-selection-actions';
@@ -260,7 +261,7 @@ var ZhuPrep = (function () {
     selectedActions.appendChild(clearButton);
     var startButton = document.createElement('button');
     startButton.className = 'btn btn-primary';
-    startButton.textContent = '開始逐字備課 →';
+    startButton.textContent = '看這些字 →';
     startButton.disabled = !getSelected().length;
     startButton.onclick = function () { if (opts.onStart) opts.onStart(); };
     selectedActions.appendChild(startButton);

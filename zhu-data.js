@@ -136,10 +136,13 @@ var ZhuData = (function () {
     return match ? GRADE_DIGITS[match[1]] : null;
   }
 
+  /* 「求救」寫成「求就」：查「就」時不該把「求救」當成「就」的語詞 */
+  function isWrongUse(word, char) { return word.source === 'mistake' && word.wrongChar === char; }
+
   function optionWords(index, state) {
     if (!state.contextQuestionId) return [];
     return index.wordsOf(state.char).filter(function (word) {
-      return String(word.questionId) === String(state.contextQuestionId);
+      return String(word.questionId) === String(state.contextQuestionId) && !isWrongUse(word, state.char);
     });
   }
 
@@ -151,7 +154,7 @@ var ZhuData = (function () {
 
     return index.wordsOf(state.char)
       .filter(function (word) {
-        if (excluded[word.word] || seen[word.word]) return false;
+        if (excluded[word.word] || seen[word.word] || isWrongUse(word, state.char)) return false;
         seen[word.word] = true;
         return true;
       })

@@ -1,4 +1,4 @@
-// zhu-core.js — 三模式共用：開機、索引、boardState、詞籃
+// zhu-core.js — 各畫面共用：開機、索引、boardState、選好的語詞
 var ZhuCore = (function () {
   'use strict';
 
@@ -60,11 +60,88 @@ var ZhuCore = (function () {
 
   function boot(onReady, onError) {
     ZhuData.loadAll().then(function (loaded) {
+      if (typeof ZhuLesson !== 'undefined') {
+        // 細目和題目對不起來的，改用查證過的資料（試算表本身不動）
+        loaded.shape = ZhuLesson.repairShapeRows(loaded, guidedData()).rows;
+      }
       tables = loaded;
       index = ZhuData.buildIndex(loaded);
       radicals = ZhuData.buildRadicalIndex(loaded.shape, loaded.mistake);
       onReady();
     }).catch(onError);
+  }
+
+  function guidedData() {
+    return {
+      guidedSound: typeof GUIDED_SOUND_DATA !== 'undefined' ? GUIDED_SOUND_DATA : null,
+      guidedShape: typeof GUIDED_XJ_DATA !== 'undefined' ? GUIDED_XJ_DATA : null,
+    };
+  }
+  function readingsOf(char) {
+    return ((typeof ZhuConcisedChars !== 'undefined' && ZhuConcisedChars[char]) || []).slice();
+  }
+  function dictWord(word) {
+    return (typeof ZhuConcisedWords !== 'undefined' && ZhuConcisedWords[word]) || [];
+  }
+
+  /* 教育部簡編本詞條（約 2MB）：用到才載入。載不到時 done(false)，畫面照樣能用 */
+  var dictWaiting = null;
+  function loadDict(done) {
+    if (typeof ZhuConcisedWords !== 'undefined') { done(true); return; }
+    if (dictWaiting) { dictWaiting.push(done); return; }
+    dictWaiting = [done];
+    var finish = function (ok) { var list = dictWaiting; dictWaiting = null; list.forEach(function (fn) { fn(ok); }); };
+    var s = document.createElement('script');
+    s.src = 'zhu-concised-words.js';
+    s.onload = function () { finish(typeof ZhuConcisedWords !== 'undefined'); };
+    s.onerror = function () { finish(false); };
+    document.head.appendChild(s);
+  }
+
+  /* 三個版本課本裡含這個字的語詞，低年級先出現的排前面 */
+  var VOLUMES = ['一上', '一下', '二上', '二下', '三上', '三下', '四上', '四下', '五上', '五下', '六上', '六下'];
+  var wordCache = {};
+  function textbookWords(char) {
+    if (!wordCache[char]) {
+      var list = typeof ZhuPublisherWords !== 'undefined' ? ZhuPublisherWords.wordsOf(char) : [];
+      wordCache[char] = list.map(function (w, order) {
+        return { word: w.word, order: order, at: Math.min.apply(null, w.sources.map(function (x) { return VOLUMES.indexOf(x.volume); })) };
+      }).sort(function (a, b) { return a.at - b.at || a.order - b.order; }).map(function (w) { return w.word; });
+    }
+    return wordCache[char];
+  }
+
+  /* 目前這一題（或這個字）要怎麼練：{ question, kind, groups, tries } */
+  function getLesson() {
+    if (!index || !state.char || typeof ZhuLesson === 'undefined') return null;
+    var src = guidedData();
+    ['questions', 'sound', 'shape', 'mistake'].forEach(function (key) { src[key] = tables[key]; });
+    src.parseMistake = ZhuData.parseMistakeRow;
+    src.readingsOf = readingsOf;
+    var question = (tables.questions || []).find(function (q) { return String(q['題目ID']) === String(state.contextQuestionId); }) || null;
+    var groups = question
+      ? ZhuLesson.groupsOfQuestion(question['題目ID'], src)
+      : ZhuLesson.groupsOfChar(state.char, index.questionsOf(state.char).map(function (q) { return q['題目ID']; }), src);
+    var env = { wordsOf: textbookWords, dict: typeof ZhuConcisedWords !== 'undefined' ? dictWord : null,
+      readingsOf: readingsOf, used: question ? question['完整題目與選項'] : '' };
+    ZhuLesson.fillReadings(groups, env);
+    var tryFrom = groups;
+    if (!groups.length) {
+      var reads = readingsOf(state.char).map(ZhuLesson.normReading);
+      tryFrom = [{ kind: reads.length > 1 ? 'sound' : 'shape', char: state.char, cands: reads.length > 1 ? reads : [state.char], items: [] }];
+    }
+    var kind = tryFrom.every(function (g) { return g.kind === 'sound'; }) ? 'sound' : 'shape';
+    return { question: question, kind: kind, groups: groups, tries: ZhuLesson.tryItems(tryFrom, env) };
+  }
+
+  /* 這一題要教的字（不含寫錯的那個字） */
+  function charsOfQuestion(questionId) {
+    if (!tables || typeof ZhuLesson === 'undefined') return [];
+    var src = guidedData();
+    ['questions', 'sound', 'shape', 'mistake'].forEach(function (key) { src[key] = tables[key]; });
+    src.parseMistake = ZhuData.parseMistakeRow;
+    src.readingsOf = readingsOf;
+    return ZhuLesson.charsOfGroups(ZhuLesson.groupsOfQuestion(questionId, src));
   }
 
   function getIndex() { return index; }
@@ -83,6 +160,7 @@ var ZhuCore = (function () {
   function writeClassTaught(ids) {
     try { lsImpl.setItem(CLASS_TAUGHT_KEY, JSON.stringify(ids)); return true; } catch (e) { return false; }
   }
+  function taughtQuestionIds() { return readClassTaught(); }
   function setQuestionTaught(questionId, taught) {
     if (questionId === null || questionId === undefined || questionId === '') return true;
     var id = String(questionId), ids = readClassTaught(), at = ids.indexOf(id);
@@ -169,6 +247,11 @@ var ZhuCore = (function () {
     return store.set('basket', basket);
   }
 
+  function clearBasket() {
+    basket = [];
+    return store.set('basket', basket);
+  }
+
   function isInBasket(word, char) {
     var key = word + '@' + char;
     return basket.some(function (x) { return x.word + '@' + x.char === key; });
@@ -193,6 +276,10 @@ var ZhuCore = (function () {
     state: state,
     init: init,
     boot: boot,
+    loadDict: loadDict,
+    dictWord: dictWord,
+    getLesson: getLesson,
+    charsOfQuestion: charsOfQuestion,
     getIndex: getIndex,
     getRadicals: getRadicals,
     getTables: getTables,
@@ -203,6 +290,7 @@ var ZhuCore = (function () {
     isTaughtChar: isTaughtChar,
     isManualTaughtChar: isManualTaughtChar,
     taughtQuestionsOf: taughtQuestionsOf,
+    taughtQuestionIds: taughtQuestionIds,
     setQuestionTaught: setQuestionTaught,
     setTaughtChar: setTaughtChar,
     resetTaughtChars: resetTaughtChars,
@@ -214,6 +302,7 @@ var ZhuCore = (function () {
     setGrade: setGrade,
     addToBasket: addToBasket,
     removeFromBasket: removeFromBasket,
+    clearBasket: clearBasket,
     isInBasket: isInBasket,
     getWordApplicationResult: getWordApplicationResult,
     setWordApplicationResult: setWordApplicationResult,

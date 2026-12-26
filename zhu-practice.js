@@ -823,7 +823,7 @@ var ZhuPractice = (function () {
 
     var footer = el('footer', 'pgen-workflow-actions');
     var back = el('button', 'pgen-workflow-back',
-      index === 0 ? '← 返回字主板' : '← 上一步');
+      '← 上一步');
     back.type = 'button';
     back.disabled = index === 0;
     back.onclick = function () {
