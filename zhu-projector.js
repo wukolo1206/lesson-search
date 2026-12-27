@@ -197,7 +197,9 @@ var ZhuProjector = (function () {
     lesson.groups.forEach(function (g) { chars = chars.concat(g.cands, g.char || []); });
     if (!chars.length) chars = [ctx.state.char];
     var env = { dict: ZhuCore.dictWord, readingsOf: function (c) { return (typeof ZhuConcisedChars !== 'undefined' && ZhuConcisedChars[c]) || []; } };
-    var picked = ZhuCore.getBasket().filter(function (w) { return chars.indexOf(w.char) >= 0 && w.word.indexOf(w.char) >= 0; })
+    // 從講義進來時自動擺好的詞是題目裡的，不算老師選的
+    var auto = ZhuCore.getStore().get('lessonAuto', []).map(function (w) { return w.word + '@' + w.char; });
+    var picked = ZhuCore.getBasket().filter(function (w) { return auto.indexOf(w.word + '@' + w.char) < 0 && chars.indexOf(w.char) >= 0 && w.word.indexOf(w.char) >= 0; })
       .map(function (w) {
         var own = /^[ㄅ-ㄩ˙ˊˇˋ]+$/.test(w.bopomofo || '') ? ZhuLesson.normReading(w.bopomofo) : '';
         return { kind: lesson.kind, char: w.char, word: w.word, read: own || ZhuLesson.readingIn(w.word, w.char, env) };

@@ -14,7 +14,7 @@
 
   function completion(state) {
     if (state.finalShown) return '看示範後完成';
-    return state.finalFirst ? '第一次就答對' : '自己修正後答對';
+    return state.finalFirst ? '第一次就答對' : '第 ' + ((state.finalTries || 0) + 1) + ' 次才答對';
   }
 
   function finalMessage(state, success, firstHint, secondHint) {
@@ -41,19 +41,60 @@
       reasons.map(function (label, i) { return choice('reason', i, label, state.reason === String(i)); }).join('') + '</div></section>';
   }
 
-  function navigation(state, finalStep, done) {
+  /* 先讓學生自己說，按了才出現參考說法。 */
+  function say(state, ask, reference) {
+    return '<section class="gp-say-first"><div class="gp-frame-lbl">🗣️ 先自己說說看，說給同學或自己聽</div><p class="gp-ask">' + ask + '</p>' +
+      (state.said
+        ? '<div class="gp-frame"><div class="gp-frame-lbl">可以這樣說，和你剛才說的比一比</div>' + reference + '</div>'
+        : '<button type="button" class="gp-next glow" data-act="said">我說完了，看參考說法</button>') + '</section>';
+  }
+
+  /* 教學依據給老師看，平常收起來。 */
+  var sourceOpen = false;
+  function source(text, step) {
+    return '<details class="gp-src"' + (sourceOpen ? ' open' : '') + '><summary>📘 教學依據（給老師）</summary>' + text +
+      '<span class="gp-src-step">' + step + '</span></details>';
+  }
+
+  function restartButton(state) {
+    return state.step > 0 ? '<button type="button" class="gp-close" data-act="restart">↺ 從頭做</button>' : '';
+  }
+
+  /* 做完原題後的主要按鈕，固定放在視窗底部。 */
+  function finalAction(canApply, nextId) {
+    if (canApply) return '<button type="button" class="gp-next glow" data-act="apply" data-next="' + nextId + '">換個句子用用看 →</button>';
+    if (nextId) return '<button type="button" class="gp-next glow" data-act="another" data-id="' + nextId + '">換一題再試試 →</button>';
+    return '<button type="button" class="gp-next glow" data-act="close">完成，回到題目</button>';
+  }
+
+  /* 中途離開時記住做到哪一步；做完或按「從頭做」就清掉。只留在這個分頁。 */
+  var parked = {};
+  function park(uid, state) {
+    if (state.step > 0 && !state.finalOk) parked[uid] = state;
+    else delete parked[uid];
+  }
+  function resume(uid) {
+    var state = parked[uid] || null;
+    delete parked[uid];
+    return state;
+  }
+
+  /* todo：還不能往下時，說明還差什麼；action：做完原題後的主要按鈕 */
+  function navigation(state, finalStep, done, todo, action) {
     var back = state.step === finalStep
       ? '<button class="gp-back" data-act="evidence">← 回看線索</button>'
       : state.step > 0 && !state.reviewing ? '<button class="gp-back" data-act="back">← 上一步</button>' : '<span></span>';
     var next = state.step < finalStep
       ? '<button class="gp-next' + (done ? ' glow' : '') + '" data-act="next"' + (done ? '' : ' disabled') +
-        '>' + (state.reviewing ? '回到原題 →' : '下一步 →') + '</button>' : '';
+        '>' + (state.reviewing ? '回到原題 →' : '下一步 →') + '</button>' : (done && action) || '';
+    if (!done && todo) next = '<span class="gp-foot-next"><span class="gp-todo">' + todo + '</span>' + next + '</span>';
     return '<div class="gp-foot">' + back + next + '</div>';
   }
 
   function navigate(state, action, value, finalStep, evidenceStep, done) {
     if (action === 'reflect') { state.reflection = value; return true; }
     if (action === 'reason') { state.reason = value; return true; }
+    if (action === 'said') { state.said = true; return true; }
     if (action === 'evidence') {
       state.reviewing = true;
       state.step = evidenceStep;
@@ -71,6 +112,7 @@
   var api = {
     answerFinal: answerFinal, completion: completion, finalMessage: finalMessage,
     reflection: reflection, navigation: navigation, navigate: navigate,
+    say: say, source: source, restartButton: restartButton, finalAction: finalAction, park: park, resume: resume,
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
@@ -151,6 +193,10 @@
     show();
   }
 
+  doc.addEventListener('toggle', function (event) {
+    if (event.target.matches && event.target.matches('.gp-src') && event.target.isConnected) sourceOpen = event.target.open;
+  }, true);
+
   doc.addEventListener('keydown', function (event) {
     var el = doc.getElementById('gp-overlay');
     if (!el || !el.firstElementChild) return;
@@ -167,7 +213,7 @@
       return;
     }
     if (event.key !== 'Tab') return;
-    var controls = Array.from(el.querySelectorAll('button:not([disabled]), textarea, input, select, a[href], [tabindex="0"]')).filter(function (node) {
+    var controls = Array.from(el.querySelectorAll('button:not([disabled]), textarea, input, select, a[href], summary, [tabindex="0"]')).filter(function (node) {
       return node.getClientRects().length;
     });
     if (!controls.length) return;

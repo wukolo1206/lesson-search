@@ -200,7 +200,24 @@
         ZhuCore.setSelectedChars(chars.map(function (c) { return { char: c, contextQuestionId: qid }; }));
         switchMode('board', true);
         showChar(chars[0], qid);
-        showTab(ZhuCore.getLesson().kind === 'sound' ? 'words' : 'write');   // 講義按「寫寫看」進來，直接到寫字
+        if (ZhuCore.getLesson().kind === 'sound') { showTab('words'); return true; }
+        // 講義按「寫寫看」進來：這一題的語詞直接擺好，不用再按一次
+        // 上一題自動擺進來的先收掉（筆跡還在），自己選的留著，才不會越積越多
+        var store = ZhuCore.getStore(), added = [];
+        store.get('lessonAuto', []).forEach(function (w) { ZhuCore.removeFromBasket(w.word, w.char); });
+        lessonWords = {};
+        chars.forEach(function (c) {
+          ZhuData.optionWords(index, { char: c, contextQuestionId: qid }).forEach(function (w) {
+            var had = ZhuCore.isInBasket(w.word, w.char);
+            if (!had && !ZhuCore.addToBasket(w)) return;
+            if (!had) added.push({ word: w.word, char: w.char });
+            lessonWords[w.word + '@' + w.char] = true;
+          });
+        });
+        store.set('lessonAuto', added);
+        render();
+        renderBasket();
+        showTab('write');
         return true;
       }
       switchMode('board', true);
@@ -321,6 +338,24 @@
     nav.appendChild(controls);
   }
 
+  /* 從講義進來時，這一題的語詞排前面；以前選的收在下面，才不會一打開看到別題的字 */
+  var lessonWords = {};
+  function renderWrite(words) {
+    var full = function () { alert('筆跡空間已滿，請先回首頁清除筆跡。'); };
+    var isLesson = function (w) { return lessonWords[w.word + '@' + w.char]; };
+    var now = words.filter(isLesson), old = words.filter(function (w) { return !isLesson(w); });
+    var split = now.length && old.length;
+    ZhuWrite.renderWriteBoard($('writeBoard'), split ? now : words, ZhuCore.getStore(), full);
+    if (!split) return;
+    var more = document.createElement('details'), title = document.createElement('summary'), box = document.createElement('div');
+    more.className = 'write-old';
+    title.textContent = '之前選的語詞（' + old.length + ' 個）';
+    more.appendChild(title);
+    more.appendChild(box);
+    ZhuWrite.renderWriteBoard(box, old, ZhuCore.getStore(), full);
+    $('writeBoard').appendChild(more);
+  }
+
   /* 還沒選語詞的時候，告訴老師下一步，並提供一鍵加入 */
   function renderWriteHint() {
     var box = $('writeBoard');
@@ -365,9 +400,7 @@
     var basketWithReading = ZhuCore.getBasket().map(function (w) {
       return Object.assign({}, w, { read: readingInWord(w, w.char) });
     });
-    ZhuWrite.renderWriteBoard($('writeBoard'), basketWithReading, ZhuCore.getStore(), function () {
-      alert('筆跡空間已滿，請先回首頁清除筆跡。');
-    });
+    renderWrite(basketWithReading);
     renderWriteHint();
     renderTaughtButton();
     renderBigChar();

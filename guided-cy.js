@@ -129,7 +129,7 @@
 
   function reflectionReady(state) {
     var spec = state.m.reflection;
-    if (!spec) return Boolean(state.reflection && state.reason != null);
+    if (!spec) return Boolean(state.said);
     return Boolean(!state.guessText.trim() || state.reflection) && state.reason === String(spec.answer);
   }
 
@@ -164,6 +164,7 @@
   ];
   var KIND_TITLE = { mean: '詞義', swap: '詞義', fill: '詞義', odd: '一詞多義', usage: '用詞' };
   var RATE = { know: '我知道', half: '有點懂', no: '還不知道' };
+  var TODO = ['先選一個你的想法', '先找線索', '每一句都要判斷', '', '先說說看，再看參考說法', '選一個答案'];
   var S = null, audio = null;
   var cfg = { getAll: function () { return []; } };
   function configure(o) { for (var k in o) cfg[k] = o[k]; }
@@ -237,13 +238,14 @@
       reviseText: '',
       finalPick: null, finalOk: null, finalFirst: null
     };
+    S = root.GuidedFlow.resume(m.uid) || S;   // 上次做到一半就接著做
     document.body.classList.add('gp-open');
     render();
   }
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
+    if (el && S) { root.GuidedFlow.park(S.m.uid, S); el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -372,7 +374,9 @@
         (extras ? '。另有 ' + extras + ' 個字在參考線索之外。試著縮小範圍，說說哪一段最有幫助。' : hit === total ? '，全部找到了！' : hit ? '，很棒！比比看還漏了哪些。' : '。沒關係，看看綠底的字為什麼是線索。') + '</div>' +
         '<p class="gp-note">你點的字如果不是綠底，也可以說說看為什麼你覺得它有幫助。</p>';
     } else {
-      after = '<button class="gp-next glow" data-act="reveal">看看老師找的線索</button>';
+      var circled = S.picked.some(function (p) { return Object.keys(p).length; });
+      after = '<button class="gp-next' + (circled ? ' glow' : '') + '" data-act="reveal"' + (circled ? '' : ' disabled') + '>' +
+        (circled ? '圈好了，看看老師找的線索' : '先點句子裡的字，圈出線索') + '</button>';
     }
     return '<p class="gp-ask">' + ask + '</p>' + body + after;
   }
@@ -475,13 +479,13 @@
       return '<p class="gp-ask">一開始你的判斷，和現在比比看：</p>' +
         '<table class="gp-tbl"><thead><tr><th>句子</th><th>你一開始覺得</th><th>其實</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '<p class="gp-note">' + (right === 4 ? '你一開始就全部看出來了，很厲害！現在你還能說出為什麼。' : '想法改變了也很好，這就是在學習。') + '</p>' +
-        frame('第 ' + (bad + 1) + ' 句的「' + h(bw) + '」用得不對，因為句子裡有' + quote(m.sentences[bad].clues.slice(0, 1)) + '，「' + h(bw) + '」的意思是<u>　　　　</u>，配不起來。');
+        root.GuidedFlow.say(S, '第 ' + (bad + 1) + ' 句的「' + h(bw) + '」，為什麼用得不對？', '第 ' + (bad + 1) + ' 句的「' + h(bw) + '」用得不對，因為句子裡有' + quote(m.sentences[bad].clues.slice(0, 1)) + '，和「' + h(bw) + '」的意思配不起來。' + h(m.sentences[bad].why || ''));
     }
     if (m.kind === 'odd') {
       var same = S.guessPick === m.ans;
       return '<p class="gp-ask">一開始你選第 ' + (S.guessPick + 1) + ' 句，其實意思不一樣的是第 ' + (m.ans + 1) + ' 句。</p>' +
         '<p class="gp-note">' + (same ? '你一開始就猜對了，現在還能說出為什麼，很厲害！' : '想法改變了也很好，這就是在學習。') + '</p>' +
-        frame('第 ' + (m.ans + 1) + ' 句的「' + h(m.target) + '」是「' + h(m.groups[m.pileKey[m.ans]]) + '」的意思；其他三句是「' +
+        root.GuidedFlow.say(S, '第 ' + (m.ans + 1) + ' 句的「' + h(m.target) + '」，和另外三句的意思差在哪裡？', '第 ' + (m.ans + 1) + ' 句的「' + h(m.target) + '」是「' + h(m.groups[m.pileKey[m.ans]]) + '」的意思；其他三句是「' +
           h(m.groups[1 - m.pileKey[m.ans]]) + '」的意思。我是看' + quote(m.sentences[m.ans].clues.slice(0, 1)) + '知道的。');
     }
     var said = S.guessText.trim();
@@ -495,12 +499,9 @@
       '<div class="gp-q">' + (said ? '「' + h(said) + '」' : '（沒有寫下來）') + '　<span class="gp-ex">你覺得自己：' + h(RATE[S.rate] || '') + '</span></div>' +
       '<p class="gp-ask">現在知道了：' + (m.kind === 'fill' ? '□ 要填「' + h(ansWord) + '」' : '「' + h(m.target) + '」在這句的意思是「' + h(ansWord) + '」') + '。想法要修正或補充嗎？</p>' +
       '<textarea class="gp-say" data-in="revise" rows="2" placeholder="用自己的話再說一次（不寫也可以）">' + h(S.reviseText) + '</textarea>' +
-      frame(m.kind === 'fill'
-        ? '□ 要填「' + h(ansWord) + '」，因為句子裡有' + quote(m.clues.slice(0, 1)) + '，意思是<u>　　　　</u>。'
-        : '「' + h(m.target) + '」在這句的意思是<u>　　　　</u>，因為句子裡有' + quote(m.clues.slice(0, 1)) + '。');
-  }
-  function frame(t) {
-    return '<div class="gp-frame"><div class="gp-frame-lbl">🗣️ 用這句話說一次給同學聽</div>' + t + '</div>';
+      root.GuidedFlow.say(S, '你是從句子裡的哪個線索知道的？',
+        (m.kind === 'fill' ? '□ 要填「' + h(ansWord) + '」' : '「' + h(m.target) + '」在這句的意思是「' + h(ansWord) + '」') +
+        '，因為句子裡有' + quote(m.clues) + '。' + h(m.why));
   }
 
   /* ── ⑥ 原題挑戰 ── */
@@ -539,17 +540,15 @@
       : '碰到參考線索：' + hit + ' / ' + total + ' 個' + (extras ? '；另圈了 ' + extras + ' 個字' : '');
     if (m.kind === 'odd') judgeLine = '分兩堆：' + (S.pileFirst ? '第一次就分對' : '試了不只一次');
     else judgeLine = '換詞讀一讀一次就判斷對：' + [0, 1, 2, 3].filter(function (i) { return S.jFirst[i]; }).length + ' / 4 個';
-    var next = pickNext(getAll(), m);
-    return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div>' +
+    return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題做得怎麼樣</div>' +
       '<div>' + guessLine + '</div><div>' + clueLine + '</div><div>' + judgeLine + '</div>' +
-      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
-      applyBtn(next) +
-      (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(next['題目ID'] || next['題號']) + '">換一題再試試 →</button>' : '');
+      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>';
   }
 
   function hasApply() { return !!(root.GuidedApply && root.GuidedApply.has(S.m.uid)); }
-  function applyBtn(next) {
-    return hasApply() ? '<button class="gp-next glow" data-act="apply" data-next="' + h(next ? (next['題目ID'] || next['題號']) : '') + '">換個句子用用看 →</button> ' : '';
+  function finalAction() {
+    var next = pickNext(getAll(), S.m);
+    return root.GuidedFlow.finalAction(hasApply(), h(next ? (next['題目ID'] || next['題號']) : ''));
   }
 
   function render() {
@@ -562,25 +561,24 @@
     }).join('');
     var body = [viewGuess, viewClue, viewJudge, viewDict, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    if (S.step === 4) {
+    if (S.step === 4 && S.m.reflection) {
       var spec = S.m.reflection;
-      var reasons = spec ? spec.options.map(h) : ['前後文裡的線索', '換詞後的句意'];
-      body += root.GuidedFlow.reflection(S, reasons, spec ? {
+      body += root.GuidedFlow.reflection(S, spec.options.map(h), {
         skipComparison: !S.guessText.trim(),
         question: '原句的線索和詞義各告訴你什麼？',
-      } : null);
-      if (spec && S.reason != null && S.reason !== String(spec.answer)) {
+      });
+      if (S.reason != null && S.reason !== String(spec.answer)) {
         body += '<div class="gp-hint" role="status">' + h(spec.retry) + '</div>';
       }
     }
     el.innerHTML =
       '<div class="gp-panel" data-kind="cy">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：' + h(KIND_TITLE[S.m.kind]) + (S.m.target ? '「<b>' + h(S.m.target) + '</b>」' : '') + '</div>' +
-          '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
+          root.GuidedFlow.restartButton(S) + '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-steps">' + bar + '</div>' +
-        '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(S.m.contrast && S.step === 1 ? '比較兩句的動作，再用詞義核對。' : STEP_SRC[S.step]) + '</span></div>' +
+        root.GuidedFlow.source(h(SOURCE), '這一步：' + h(S.m.contrast && S.step === 1 ? '比較兩句的動作，再用詞義核對。' : STEP_SRC[S.step])) +
         '<div class="gp-body">' + body + '</div>' +
-        root.GuidedFlow.navigation(S, 5, done) + '</div>';
+        root.GuidedFlow.navigation(S, 5, done, S.step === 4 && S.m.reflection ? '選出原句的線索' : TODO[S.step], S.finalOk ? finalAction() : '') + '</div>';
     root.GuidedFlow.paint(el, S.step, before);
   }
 
@@ -609,6 +607,7 @@
     var i = Number(b.getAttribute('data-i'));
 
     if (act === 'close') return close();
+    if (act === 'restart') { var ru = S.m.uid; S.step = 0; close(); return open(ru); }
     if (root.GuidedFlow.navigate(S, act, v, 5, 1, stepDone())) return render();
     if (act === 'another') { var nid = b.getAttribute('data-id'); close(); return open(nid); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedCY', next: an }); }

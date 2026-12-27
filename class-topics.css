@@ -58,6 +58,15 @@ body.topic-mode #topicLayout > main { padding-top: 18px; }
 .tp-back, .tp-navbtn { margin-top: 10px; margin-right: 6px; border: none; border-radius: 999px; padding: 4px 14px; font: inherit; font-size: .85rem; font-weight: 700; background: rgba(255,255,255,.75); color: #374151; cursor: pointer; }
 .tp-navbtn { display: none; }
 
+/* 單元畫面的橫幅縮成一行，第一眼就看得到題目和選項 */
+.tp-banner { padding: 12px 18px; border-radius: 18px; }
+.tp-banner .tp-ico.big { width: 48px; height: 48px; font-size: 1.5rem; border-radius: 14px; }
+.tp-btext { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+.tp-btext .tp-pill { display: none; }
+.tp-btext h2 { font-size: 1.4rem; margin: 0; }
+.tp-btext p { flex: 1; min-width: 12em; }
+.tp-btext .tp-back, .tp-btext .tp-navbtn { margin-top: 0; min-height: 36px; }
+
 /* 關卡 */
 .tp-steps { display: flex; gap: 0; overflow-x: auto; padding: 6px 4px 12px; margin-bottom: 8px; }
 .tp-step { position: relative; flex: 1 0 78px; display: flex; flex-direction: column; align-items: center; gap: 4px; border: none; background: transparent; font: inherit; cursor: pointer; color: #6b7280; padding: 0 2px; }
@@ -75,6 +84,34 @@ body.topic-mode #topicLayout > main { padding-top: 18px; }
 .tp-prev, .tp-next { border-radius: 999px; padding: 10px 22px; font: inherit; font-weight: 800; cursor: pointer; }
 .tp-prev { border: 1px solid #d1d5db; background: #fff; color: #374151; }
 .tp-next { border: none; background: #f59e0b; color: #fff; box-shadow: 0 3px 0 #b45309; }
+
+/* 這一關的題目：先自己做，再看比較表 */
+.tp-mark { position: absolute; right: -9px; top: -10px; font-size: .85rem; font-style: normal; line-height: 1; color: #b45309; }
+.tp-mark:empty { display: none; }
+.tp-card .unit-head { padding: 10px 20px; }
+.tp-card .question-section { padding: 16px 22px; border-bottom: 1px solid var(--gray-200); }
+.tp-card .q-label { font-size: .95rem; }
+.tp-card .q-text { font-size: 1.12rem; }
+.tp-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.tp-opt { font: inherit; font-size: 1.08rem; line-height: 1.6; text-align: left; min-height: 48px; padding: 9px 14px; border: 2px solid #e5d3a8; border-radius: 12px; background: #fff; color: #1f2937; cursor: pointer; }
+.tp-opt:hover:not(:disabled) { border-color: #f59e0b; }
+.tp-opt:disabled { cursor: default; color: #6b7280; }
+.tp-opt.ok { border-color: #10b981; background: #d1fae5; color: #065f46; font-weight: 700; }
+.tp-opt.no { border-color: #f87171; background: #fef2f2; color: #991b1b; }
+.tp-msg { margin-top: 12px; padding: 10px 14px; border-radius: 10px; border-left: 5px solid #3b82f6; background: #eff6ff; font-weight: 700; line-height: 1.6; }
+.tp-msg.ok { border-left-color: #10b981; background: #ecfdf5; }
+.tp-msg:focus { outline: none; }
+.tp-tip { font-weight: 400; margin-top: 6px; }
+.tp-small { margin-top: 10px; min-height: 40px; padding: 6px 14px; border: 1px solid #d1d5db; border-radius: 999px; background: #fff; color: #374151; font: inherit; font-size: .9rem; cursor: pointer; }
+.tp-do { scroll-margin-bottom: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.tp-do > * { min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; font-size: 1rem; }
+.tp-do > [hidden] { display: none; }
+.tp-do .tp-main { border: none; border-radius: 999px; padding: 10px 22px; font: inherit; font-weight: 800; background: #f59e0b; color: #fff; box-shadow: 0 3px 0 #b45309; cursor: pointer; }
+.tp-more { display: block; width: 100%; padding: 14px 22px; border: none; border-bottom: 1px solid var(--gray-200); background: #fff; color: #1e40af; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.tp-card .ans-wrap { padding: 4px 22px 14px; }
+.tp-forteacher { margin: 20px 0 10px; font-size: 1rem; color: #6b7280; }
+@media screen { .tp-card .table-section.tp-shut, .tp-card .q-text.tp-full { display: none; } }
+@media (max-width: 600px) { .tp-opts { grid-template-columns: 1fr; } }
 
 /* 完成關 */
 .tp-done { background: #fff; border: 1px solid #f1e7d8; border-radius: 22px; padding: 22px 26px; }
@@ -95,16 +132,13 @@ body.topic-mode #topicLayout > main { padding-top: 18px; }
   #topicNav { position: fixed; z-index: 1500; top: 0; left: 0; bottom: 0; width: 82%; max-width: 300px; transform: translateX(-105%); transition: transform .2s; box-shadow: 4px 0 20px rgba(0,0,0,.15); max-height: none; }
   body.topic-nav-open #topicNav { transform: none; }
   .tp-navbtn { display: inline-block; }
-  .tp-banner { padding: 16px 18px; }
-  .tp-ico.big { width: 56px; height: 56px; font-size: 1.7rem; }
-  .tp-btext h2 { font-size: 1.35rem; }
   body.topic-all #topicNav { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #topicNav { transition: none; } }
 
 /* 列印：只印題目卡 */
 @media print {
-  #topicNav, .tp-hero, .tp-map, .tp-banner, .tp-steps, .tp-foot, .tp-done .tp-actions, .tp-note { display: none !important; }
+  .tp-try, .tp-do, .tp-more, .tp-forteacher, #topicNav, .tp-hero, .tp-map, .tp-banner, .tp-steps, .tp-foot, .tp-done .tp-actions, .tp-note { display: none !important; }
   #topicLayout { display: block; }
 }
 

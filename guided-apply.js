@@ -255,6 +255,7 @@
         '<div class="gp-choices' + (it.t === 'mean' ? ' col' : '') + '">' + btns + '</div>' +
         (S.hint[i] ? '<div class="gp-hint">' + S.hint[i] + '</div>' : '') + info + '</div>';
     }).join('');
+    var nextInFooter = '';
     if (step === kind && allDone()) {
       var n = S.active.indexes.length, f = 0, shown = 0;
       S.active.indexes.forEach(function (i) {
@@ -266,29 +267,42 @@
       }
       var nx = S.opts.next, mod = S.opts.mod;
       var label = kind === 'applyRead' ? '讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子';
-      body += '<div class="gp-sum"><div class="gp-frame-lbl">📋 ' + label + '的學習紀錄（給老師看）</div>' +
+      var pilot = S.uid === '104' || (S.uid === '3' && kind === 'applyRead');
+      // 在單元裡就接著下一關；投影或「全部題目」維持換一題
+      var unitStep = root.ClassTopics && root.ClassTopics.nextStep && root.ClassTopics.nextStep(S.uid);
+      var nextButton = unitStep ? '<button type="button" class="gp-next glow" data-act="unitnext">' + h(unitStep.label) + '</button>' : nx && mod && root[mod]
+        ? '<button type="button" class="gp-next glow" data-act="apnext">' + (pilot ? '下一題' : '換一題再試試 →') + '</button>' : '';
+      var extension = kind === 'applyRead' && S.sets.extension
+        ? '<button type="button" class="gp-back" data-act="extension">' + (pilot ? '字形延伸' : '選做字形延伸 →') + '</button>' : '';
+      var passed = kind !== 'applyWrite' && f === n && root.ClassResults && root.ClassResults.status(S.uid, true) === 'passed';
+      body += '<h3 class="gp-complete" role="status" tabindex="-1">' + (passed ? '⭐ 過關！第一次就全部答對。' : '這輪練習已完成') + '</h3>';
+      body += '<div class="gp-sum"><div class="gp-frame-lbl">📋 ' + label + '做得怎麼樣</div>' +
         '<div>新句子一次就答對：' + f + ' / ' + n + ' 句</div>' +
-        '<div>自己修正後答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>' +
-        '<p class="gp-note">' + (f === n ? '這一輪的新句子全部一次答對。' : '錯了也沒關係，記住剛才的提示，下次就會了。') + '</p>' +
-        (S.uid === '104' ? '<button type="button" class="gp-back" data-act="edit-start">只改一處，讓句子成立 →</button> ' : '') +
-        (S.uid === '104' ? '<button type="button" class="gp-back" data-act="group-start">出給別組判 →</button> ' : '') +
-        (S.peerDone ? '<p class="gp-note" data-peer-done tabindex="-1">已完成兩輪同伴核對</p>' : '') +
-        (kind === 'applyRead' && S.uid === '3' && !S.peerDone
-          ? '<button type="button" class="gp-back" data-act="pair-start">兩人輪流念 →</button> ' : '') +
-        (kind === 'applyRead' && S.sets.extension ? '<button class="gp-back" data-act="extension">選做字形延伸 →</button> ' : '') +
-        (nx && mod && root[mod] ? '<button class="gp-next glow" data-act="apnext">換一題再試試 →</button>' : '');
+        '<div>第 2、3 次才答對：' + (n - f - shown) + ' 句；看示範後完成：' + shown + ' 句</div></div>';
+      if (pilot) {
+        var activities = S.uid === '104'
+          ? '<button type="button" class="gp-back" data-act="edit-start">只改一處，讓句子成立</button>' +
+            '<button type="button" class="gp-back" data-act="group-start">出給別組判</button>'
+          : (S.peerDone ? '<p class="gp-note" data-peer-done tabindex="-1">已完成兩輪同伴核對</p>'
+            : '<button type="button" class="gp-back" data-act="pair-start">兩人輪流念</button>') + extension;
+        body += '<section class="gp-extensions" aria-labelledby="gp-extensions-title">' +
+          '<h3 id="gp-extensions-title">選做活動</h3><div class="gp-choices">' + activities + '</div></section>';
+      } else {
+        body += '<p class="gp-note">' + (f < n ? '錯了也沒關係，記住剛才的提示。改天再做一次，第一次就全對就過關 ⭐。' : passed || kind === 'applyWrite' ? '你會把學到的方法用在新句子了。' : '這次全部答對了！改天再做一次，第一次就全對就過關 ⭐。') +
+          '</p>' + extension;
+      }
+      nextInFooter = nextButton;
     }
+    var backAct = S.peer ? 'pair-back' : S.edit ? 'edit-back' : S.group ? 'group-back' : 'close';
+    var backLabel = backAct === 'close' ? '回到講義' : '回到練習結果';
+    var backButton = '<button type="button" class="gp-back" data-act="' + backAct + '">' + backLabel + '</button>';
     el.innerHTML =
       '<div class="gp-panel" data-kind="apply">' +
         '<div class="gp-top"><div class="gp-title">✏️ ' + (S.peer ? '一人先念，一人核對' : S.edit ? '只改一處，讓句子成立' : S.group ? '自己找例子，出給別組判' : kind === 'applyRead' ? '換個句子・讀音比較' : kind === 'applyWrite' ? '字形延伸' : '換個句子用用看') + '</div>' +
           '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
-        '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">讀音、詞語與解釋：教育部《國語辭典簡編本》</span></div>' +
+        root.GuidedFlow.source(h(SOURCE), '讀音、詞語與解釋：教育部《國語辭典簡編本》') +
         '<div class="gp-body">' + body + '</div>' +
-        '<div class="gp-foot"><span></span>' + (S.peer
-          ? '<button type="button" class="gp-back" data-act="pair-back">回到練習結果</button>'
-          : S.edit ? '<button type="button" class="gp-back" data-act="edit-back">回到練習結果</button>'
-          : S.group ? '<button type="button" class="gp-back" data-act="group-back">回到練習結果</button>'
-          : '<button class="gp-back" data-act="close">回到講義</button>') + '</div>' +
+        '<div class="gp-foot">' + (nextInFooter ? backButton + nextInFooter : '<span></span>' + backButton) + '</div>' +
       '</div>';
     root.GuidedFlow.paint(el, step, before);
   }
@@ -375,6 +389,7 @@
       S.active = S.sets.extension;
       return render();
     }
+    if (act === 'unitnext') { close(); return root.ClassTopics.goNext(); }
     if (act === 'apnext') { var mod = S.opts.mod, nx = S.opts.next; close(); return root[mod].open(nx); }
     if (act === 'ap') {
       var i = Number(b.getAttribute('data-i')), k = Number(b.getAttribute('data-k')), it = S.list[i];
@@ -385,9 +400,11 @@
         S.tries[i] = (S.tries[i] || 0) + 1; tone(false);
         if (S.tries[i] === 1) S.hint[i] = HINT[it.t];
         else if (S.tries[i] === 2) S.hint[i] = secondHint(it);
-        else { S.done[i] = true; S.pick[i] = it.a; S.hint[i] = '答案是「' + h(it.c[it.a]) + '」，老師幫你選好了。看看下面的解釋。'; }
+        else { S.done[i] = true; S.pick[i] = it.a; S.hint[i] = '答案是「' + h(it.c[it.a]) + '」，已經幫你選好了。' + (it.y ? '看看下面的解釋。' : '再讀一次整句。'); }
       }
-      return render();
+      render();
+      var completion = overlay().querySelector('.gp-complete');
+      if (completion) completion.focus();
     }
   }
 

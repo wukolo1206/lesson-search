@@ -183,6 +183,7 @@
     '準備活動手冊提示「先讓學生提出自己的想法」，加上「抽語詞說句子」',
     '發展活動（三）（五）換一個字再玩一次、自己找多音字（漸進式釋放責任）'
   ];
+  var TODO = ['先選一個你的想法', '把語詞卡都放好', '每個讀音都選一個意思', '', '先說說看，再看參考說法', '選一個答案'];
   var S = null;          // 目前狀態
   var audio = null;
   var cfg = { getAll: function () { return []; }, parseOptions: null, getAnswer: null };
@@ -257,13 +258,14 @@
     model.groups.forEach(function (g) {
       S.meaningOpts[g.reading] = shuffle(model.groups.map(function (x) { return x.meaning; }));
     });
+    S = root.GuidedFlow.resume(model.uid) || S;   // 上次做到一半就接著做
     document.body.classList.add('gp-open');
     render();
   }
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
+    if (el && S) { root.GuidedFlow.park(S.m.uid, S); el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -277,7 +279,7 @@
       case 1: return allPlaced();
       case 2: return !S.m.canMeaning || allMeaningsOk();
       case 3: return true;
-      case 4: return Boolean(S.reflection && S.reason != null);
+      case 4: return Boolean(S.said);
       case 5: return S.finalOk === true;
     }
     return false;
@@ -340,7 +342,7 @@
             ? '<div class="gp-hint">' + (S.meaningTries[g.reading] === 1
               ? '再看一次這一堆的語詞，它們有什麼共同的地方？'
               : '把這一堆的詞各造一句，看看哪個意思放到每一句都合適。') + '</div>'
-            : S.meaningTries[g.reading] >= 3 ? '<div class="gp-hint">這一堆的共同意思是「' + h(g.meaning) + '」。</div>' : '') +
+            : S.meaningTries[g.reading] >= 3 ? '<div class="gp-hint">這一堆的共同意思是「' + h(String(g.meaning).replace(/。$/, '')) + '」。</div>' : '') +
           '</div>';
       }).join('');
   }
@@ -362,13 +364,13 @@
     var label = { same: '都一樣', diff: '有的不一樣', unsure: '還不確定' }[S.guess];
     var right = S.guess === 'diff';
     var frame = S.m.groups.map(function (g) {
-      return '「' + h(c) + '」念 <span class="gp-bopo">' + h(g.reading) + '</span> 的時候，意思是<u>' + h(g.meaning) + '</u>';
+      return '「' + h(c) + '」念 <span class="gp-bopo">' + h(g.reading) + '</span> 的時候，意思是<u>' + h(String(g.meaning).replace(/。$/, '')) + '</u>';
     }).join('；');
     return '<p class="gp-ask">一開始你覺得讀音「' + h(label) + '」。</p>' +
       '<p class="gp-note">' + (right
         ? '你一開始就發現有的不一樣，很厲害！現在你還能說出為什麼。'
         : '現在我們知道，這些「' + h(c) + '」有的念法不一樣。想法改變了也很好，這就是在學習。') + '</p>' +
-      '<div class="gp-frame"><div class="gp-frame-lbl">🗣️ 用這句話說一次給同學聽</div>' + frame + '。</div>';
+      root.GuidedFlow.say(S, '同樣是「' + h(c) + '」，為什麼有時候念 ' + S.m.groups.map(function (g) { return '<span class="gp-bopo">' + h(g.reading) + '</span>'; }).join('，有時候念 ') + '？', frame + '。');
   }
 
   function viewFinal() {
@@ -393,18 +395,16 @@
   function viewSummary() {
     var n = S.m.cards.length;
     var first = S.m.cards.filter(function (c) { return S.firstTry[c.id]; }).length;
-    var next = pickNext(getAll(), S.m);
-    return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div>' +
+    return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題做得怎麼樣</div>' +
       '<div>一開始的猜測：' + h({ same: '都一樣', diff: '有的不一樣', unsure: '還不確定' }[S.guess]) + '</div>' +
       '<div>分堆一次就放對：' + first + ' / ' + n + ' 張</div>' +
-      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
-      applyBtn(next) +
-      (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(next['題目ID'] || next['題號']) + '">換一個字再試試：「' + h(rowsFor(next)[0]['破音字']) + '」 →</button>' : '');
+      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>';
   }
 
   function hasApply() { return !!(root.GuidedApply && root.GuidedApply.has(S.m.uid)); }
-  function applyBtn(next) {
-    return hasApply() ? '<button class="gp-next glow" data-act="apply" data-next="' + h(next ? (next['題目ID'] || next['題號']) : '') + '">換個句子用用看 →</button> ' : '';
+  function finalAction() {
+    var next = pickNext(getAll(), S.m);
+    return root.GuidedFlow.finalAction(hasApply(), h(next ? (next['題目ID'] || next['題號']) : ''));
   }
 
   function render() {
@@ -416,15 +416,14 @@
     }).join('');
     var body = [viewGuess, viewSort, viewMeaning, viewRule, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    if (S.step === 4) body += root.GuidedFlow.reflection(S, ['比較兩堆語詞的讀音', '比較語詞的意思']);
     el.innerHTML =
       '<div class="gp-panel">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：破音字「<b>' + h(S.m.char) + '</b>」</div>' +
-          '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
+          root.GuidedFlow.restartButton(S) + '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-steps">' + bar + '</div>' +
-        '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(STEP_SRC[S.step]) + '</span></div>' +
+        root.GuidedFlow.source(h(SOURCE), '這一步：' + h(STEP_SRC[S.step])) +
         '<div class="gp-body">' + body + '</div>' +
-        root.GuidedFlow.navigation(S, 5, done) + '</div>';
+        root.GuidedFlow.navigation(S, 5, done, TODO[S.step], S.finalOk ? finalAction() : '') + '</div>';
     root.GuidedFlow.paint(el, S.step, before);
   }
 
@@ -435,6 +434,7 @@
     var v = b.getAttribute('data-v');
 
     if (act === 'close') return close();
+    if (act === 'restart') { var ru = S.m.uid; S.step = 0; close(); return open(ru); }
     if (root.GuidedFlow.navigate(S, act, v, 5, 2, stepDone())) return render();
     if (act === 'another') { var id = b.getAttribute('data-id'); close(); return open(id); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedPY', next: an }); }

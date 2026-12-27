@@ -102,7 +102,7 @@ var ZhuLesson = (function () {
   function fromPick(entry, shapeRows) {
     if (entry.mode === 'fill') {
       return [shapeGroup(entry.slots.map(function (s, k) {
-        return item(s.ch, s.word, s.read, radicalHint(s.rad, s.radMean) || shortMeaning(s.def), text(s.word).length === 1 ? onlyBlank(entry.sentence, k) : '');
+        return item(s.ch, s.word, s.read, radicalHint(s.rad, s.radMean) || shortMeaning(s.def), s.by || text(s.word).length === 1 ? onlyBlank(entry.sentence, k) : '');
       }), [].concat.apply([], entry.slots.map(function (s) { return s.cands || []; })))];
     }
     var target = item(entry.target, entry.word, entry.read, radicalHint(entry.rad, entry.radMean) || shortMeaning(entry.def));

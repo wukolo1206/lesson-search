@@ -82,6 +82,7 @@
     '發展活動（二）：「查完字典後，你要修正之前的想法或補充嗎？」',
     '統整活動：用學到的方法，判斷其他國字'
   ];
+  var TODO = ['每一組都選一個', '點出兩個字都有的那一塊', '每個字都選一邊', '每一組都選一個', '先說說看，再看參考說法', '選一個答案'];
   var S = null, audio = null;
   var cfg = { getAll: function () { return []; } };
   function configure(o) { for (var k in o) cfg[k] = o[k]; }
@@ -138,13 +139,14 @@
       rPick: {}, rTries: {}, rDone: {}, rFirst: {}, rHint: {},
       finalPick: null, finalOk: null, finalFirst: null
     };
+    S = root.GuidedFlow.resume(m.uid) || S;   // 上次做到一半就接著做
     document.body.classList.add('gp-open');
     render();
   }
 
   function close() {
     var el = document.getElementById('gp-overlay');
-    if (el && S) { el.innerHTML = ''; root.GuidedFlow.release(); }
+    if (el && S) { root.GuidedFlow.park(S.m.uid, S); el.innerHTML = ''; root.GuidedFlow.release(); }
     document.body.classList.remove('gp-open');
     S = null;
   }
@@ -157,7 +159,7 @@
       case 1: return all(n, S.sDone);
       case 2: return all(S.mi.length, S.mDone);
       case 3: return all(n, S.rDone);
-      case 4: return Boolean(S.reflection && S.reason != null);
+      case 4: return Boolean(S.said);
       case 5: return S.finalOk === true;
     }
     return false;
@@ -245,7 +247,7 @@
     return '<p class="gp-ask">一開始你的想法，和現在比比看：</p>' +
       '<table class="gp-tbl"><thead><tr><th>字</th><th>你一開始覺得</th><th>字典說</th></tr></thead><tbody>' + rows + '</tbody></table>' +
       '<p class="gp-note">' + (right === S.m.pairs.length ? '你一開始就全部猜對了，很厲害！現在你還能說出為什麼。' : '想法改變了也很好，這就是在學習。') + '</p>' +
-      '<div class="gp-frame"><div class="gp-frame-lbl">🗣️ 用這句話說一次給同學聽</div>' + line.replace(/；$/, '。') + '</div>';
+      root.GuidedFlow.say(S, '「' + h(p.a) + '」和「' + h(p.b) + '」哪裡一樣？哪裡不一樣？', line.replace(/；$/, '。'));
   }
 
   /* ── ⑥ 原題挑戰 ── */
@@ -264,19 +266,17 @@
   function viewSummary() {
     var n = S.m.pairs.length;
     var guessRight = S.m.pairs.filter(function (p, i) { return (S.guess[i] === 'same') === p.sameRead; }).length;
-    var next = pickNext(getAll(), S.m);
-    return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題的學習紀錄（給老師看）</div>' +
+    return '<div class="gp-sum"><div class="gp-frame-lbl">📋 這一題做得怎麼樣</div>' +
       '<div>一開始讀音就猜對：' + guessRight + ' / ' + n + ' 組</div>' +
       '<div>相同的地方一次就找對：' + count(S.sFirst, n) + ' / ' + n + ' 組</div>' +
       '<div>管意思的一邊一次就選對：' + count(S.mFirst, S.mi.length) + ' / ' + S.mi.length + ' 個字</div>' +
-      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>' +
-      applyBtn(next) +
-      (next ? '<button class="' + (hasApply() ? 'gp-back' : 'gp-next glow') + '" data-act="another" data-id="' + h(next['題目ID'] || next['題號']) + '">換一題再試試 →</button>' : '');
+      '<div>原題：' + root.GuidedFlow.completion(S) + '</div></div>';
   }
 
   function hasApply() { return !!(root.GuidedApply && root.GuidedApply.has(S.m.uid)); }
-  function applyBtn(next) {
-    return hasApply() ? '<button class="gp-next glow" data-act="apply" data-next="' + h(next ? (next['題目ID'] || next['題號']) : '') + '">換個句子用用看 →</button> ' : '';
+  function finalAction() {
+    var next = pickNext(getAll(), S.m);
+    return root.GuidedFlow.finalAction(hasApply(), h(next ? (next['題目ID'] || next['題號']) : ''));
   }
 
   function render() {
@@ -288,15 +288,14 @@
     }).join('');
     var body = [viewGuess, viewShared, viewMeaning, viewSound, viewRevise, viewFinal][S.step]();
     var done = stepDone();
-    if (S.step === 4) body += root.GuidedFlow.reflection(S, ['兩字的共同部件', '部首或字典的注音']);
     el.innerHTML =
       '<div class="gp-panel" data-kind="xj">' +
         '<div class="gp-top"><div class="gp-title">✏️ 一起動腦：形近字</div>' +
-          '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
+          root.GuidedFlow.restartButton(S) + '<button class="gp-close" data-act="close" aria-label="離開">✕ 離開</button></div>' +
         '<div class="gp-steps">' + bar + '</div>' +
-        '<div class="gp-src"><b>📘 教學依據</b>' + h(SOURCE) + '<span class="gp-src-step">這一步：' + h(STEP_SRC[S.step]) + '</span></div>' +
+        root.GuidedFlow.source(h(SOURCE), '這一步：' + h(STEP_SRC[S.step])) +
         '<div class="gp-body">' + body + '</div>' +
-        root.GuidedFlow.navigation(S, 5, done) + '</div>';
+        root.GuidedFlow.navigation(S, 5, done, TODO[S.step], S.finalOk ? finalAction() : '') + '</div>';
     root.GuidedFlow.groupPager(el, S, before);
     root.GuidedFlow.paint(el, S.step, before);
   }
@@ -321,6 +320,7 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute('data-act'), v = b.getAttribute('data-v'), i = Number(b.getAttribute('data-i'));
     if (act === 'close') return close();
+    if (act === 'restart') { var ru = S.m.uid; S.step = 0; close(); return open(ru); }
     if (root.GuidedFlow.navigate(S, act, v, 5, 3, stepDone())) return render();
     if (act === 'another') { var nid = b.getAttribute('data-id'); close(); return open(nid); }
     if (act === 'apply') { var au = S.m.uid, an = b.getAttribute('data-next'); close(); return root.GuidedApply.open(au, { mod: 'GuidedXJ', next: an }); }

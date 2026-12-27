@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   var KEY = 'ziyin_class_results_v1';
-  var KINDS = { guided: '原題', apply: '換個句子', applyRead: '讀音比較', applyWrite: '字形延伸' };
+  var KINDS = { 'try': '自己先做', guided: '原題', apply: '換個句子', applyRead: '讀音比較', applyWrite: '字形延伸' };
 
   function today(d) {
     d = d || new Date();
@@ -26,6 +26,8 @@
   function add(store, qid, kind, first, total, date) {
     if (!qid || !KINDS[kind] || !(total > 0)) return false;
     var all = store.read(), id = String(qid);
+    // 原題自己先做：一天只記第一次選的，重選不算
+    if (kind === 'try' && (all[id] || []).some(function (r) { return r.k === 'try' && r.d === (date || today()); })) return false;
     (all[id] = all[id] || []).push({ d: date || today(), k: kind, f: Math.max(0, Math.min(first, total)), t: total });
     if (all[id].length > 30) all[id] = all[id].slice(-30);
     return store.write(all);
@@ -57,7 +59,19 @@
     return parts.join('｜');
   }
 
-  var core = { add: add, summary: summary, line: line, today: today, makeStore: makeStore, KEY: KEY };
+  /* 過關了沒：看最近一天「第一次做」是不是全對；同一天看過提示再做一次不算。
+     有「換個句子」的題看換句子，沒有的看自己先做原題。回傳 ''（沒做過）／'started'／'passed' */
+  function status(list, hasApply) {
+    list = list || [];
+    if (!list.length) return '';
+    var rows = list.filter(function (r) { return hasApply ? r.k === 'apply' || r.k === 'applyRead' : r.k === 'try'; });
+    if (!rows.length) return 'started';
+    var day = rows[rows.length - 1].d;
+    var first = rows.filter(function (r) { return r.d === day; })[0];
+    return first.f === first.t ? 'passed' : 'started';
+  }
+
+  var core = { status: status, add: add, summary: summary, line: line, today: today, makeStore: makeStore, KEY: KEY };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
 
   var store = makeStore(root.localStorage);
@@ -70,6 +84,7 @@
     },
     list: function (qid) { return store.read()[String(qid)] || []; },
     line: function (qid) { return line(store.read()[String(qid)] || []); },
+    status: function (qid, hasApply) { return status(store.read()[String(qid)], hasApply); },
     count: function () { return Object.keys(store.read()).length; },
     clear: function () {
       var ok = store.write({});
